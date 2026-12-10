@@ -1,24 +1,33 @@
 import { useCallback, useEffect, useState } from 'react';
-import { KeyRound, Plus, Trash2, UserCheck, UserX } from 'lucide-react';
+import { App, Button, Space, Tag, Typography } from 'antd';
+import { CheckCircleOutlined, DeleteOutlined, KeyOutlined, PlusOutlined, UserDeleteOutlined } from '@ant-design/icons';
+import { ProForm, ProFormText, ProTable } from '@ant-design/pro-components';
+import type { ProColumns } from '@ant-design/pro-components';
 import { api } from '../api';
-import { Panel, Table } from '../ui';
+import { Panel } from '../ui';
 import type { Shell } from '../types';
 
 type User = {
   id: number; email: string; displayName: string;
   active: boolean; admin: boolean; mfaEnabled: boolean; createdAt: string; companyCount: number;
 };
+type UserForm = { name?: string; email?: string; password?: string };
 
 export default function UsersView({ shell, currentEmail }: { shell: Shell; currentEmail: string }) {
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const { modal } = App.useApp();
+  const confirm = (content: string) => new Promise<boolean>(resolve => {
+    modal.confirm({ title: content, onOk: () => resolve(true), onCancel: () => resolve(false) });
+  });
+  const [form] = ProForm.useForm<UserForm>();
   const [users, setUsers] = useState<User[]>([]);
 
   const loadUsers = useCallback(async () => setUsers(await api<User[]>('/api/v1/admin/users')), []);
   useEffect(() => { loadUsers().catch(() => undefined); }, [loadUsers]);
 
-  const createUser = async () => {
+  const createUser = async (values: UserForm) => {
+    const name = values.name ?? '';
+    const email = values.email ?? '';
+    const password = values.password ?? '';
     const ok = await shell.run(async () => {
       if (password.length < 12) throw Error('Use a password with at least 12 characters.');
       await api('/api/v1/auth/register', {
@@ -28,7 +37,7 @@ export default function UsersView({ shell, currentEmail }: { shell: Shell; curre
       await loadUsers();
       shell.notify(`Account created for ${email.trim()}. Share the password through a trusted channel, then add them to a company.`);
     });
-    if (ok) { setName(''); setEmail(''); setPassword(''); }
+    if (ok) form.resetFields();
   };
 
   const setActive = (user: User, active: boolean) => shell.run(async () => {
@@ -40,68 +49,73 @@ export default function UsersView({ shell, currentEmail }: { shell: Shell; curre
   });
 
   const resetMfa = (user: User) => shell.run(async () => {
-    if (!window.confirm(`Reset two-factor authentication for ${user.email}? Their authenticator and recovery codes stop working and they are signed out everywhere. Verify their identity first.`)) return;
+    if (!await confirm(`Reset two-factor authentication for ${user.email}? Their authenticator and recovery codes stop working and they are signed out everywhere. Verify their identity first.`)) return;
     await api(`/api/v1/admin/users/${user.id}/mfa/reset`, { method: 'POST' });
     await loadUsers();
     shell.notify(`Two-factor authentication was reset for ${user.email}. They can sign in with their password and set it up again.`);
   });
 
   const remove = (user: User) => shell.run(async () => {
-    if (!window.confirm(`Permanently delete ${user.email}? This cannot be undone. Deactivate instead if you only want to block access.`)) return;
+    if (!await confirm(`Permanently delete ${user.email}? This cannot be undone. Deactivate instead if you only want to block access.`)) return;
     await api(`/api/v1/admin/users/${user.id}`, { method: 'DELETE' });
     await loadUsers();
     shell.notify(`Deleted ${user.email}. Audit events recorded against that address are retained.`);
   });
 
+  const columns: ProColumns<User>[] = [
+    { title: 'User', dataIndex: 'displayName' },
+    { title: 'Email', key: 'email', render: (_, u) => <Typography.Text code>{u.email}</Typography.Text> },
+    { title: 'Role', key: 'role', render: (_, u) => <Tag>{u.admin ? 'Administrator' : 'User'}</Tag> },
+    { title: 'Companies', dataIndex: 'companyCount', align: 'right' },
+    { title: 'Two-factor', key: 'mfa', render: (_, u) => <Tag>{u.mfaEnabled ? 'On' : 'Off'}</Tag> },
+    {
+      title: 'Status', key: 'status',
+      render: (_, u) => <Tag color={u.active ? 'success' : 'warning'}>{u.active ? 'Active' : 'Deactivated'}</Tag>,
+    },
+    {
+      title: 'Action', key: 'action',
+      render: (_, user) => user.email.toLowerCase() === currentEmail.toLowerCase()
+        ? <Typography.Text type="secondary">This is you</Typography.Text>
+        : <Space wrap>
+          {user.active
+            ? <Button size="small" icon={<UserDeleteOutlined />} disabled={shell.busy} onClick={() => setActive(user, false)}>Deactivate</Button>
+            : <Button size="small" icon={<CheckCircleOutlined />} disabled={shell.busy} onClick={() => setActive(user, true)}>Activate</Button>}
+          {user.mfaEnabled && <Button size="small" icon={<KeyOutlined />} disabled={shell.busy} onClick={() => resetMfa(user)}>Reset 2FA</Button>}
+          <Button size="small" danger icon={<DeleteOutlined />} disabled={shell.busy} onClick={() => remove(user)}>Delete</Button>
+        </Space>,
+    },
+  ];
+
   return <>
     <Panel
       title="Add user"
       description="Only administrators can create accounts. Share the first password through a trusted channel; the account has no company access until you add it to a company team."
-      aside={<span className="count">Admin</span>}>
-      <form className="accountform" onSubmit={e => { e.preventDefault(); createUser(); }}>
-        <label>Display name
-          <input value={name} onChange={e => setName(e.target.value)} maxLength={180} required />
-        </label>
-        <label>Email
-          <input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="off" maxLength={254} required />
-        </label>
-        <label>Password
-          <input type="password" value={password} onChange={e => setPassword(e.target.value)}
-            autoComplete="new-password" minLength={12} maxLength={72} required />
-        </label>
-        <button disabled={shell.busy}><Plus size={15} />{shell.busy ? 'Adding user…' : 'Add user'}</button>
-      </form>
+      aside={<Tag>Admin</Tag>}>
+      <ProForm<UserForm>
+        form={form}
+        layout="inline"
+        onFinish={async values => { await createUser(values); }}
+        submitter={{
+          render: () => <Button type="primary" htmlType="submit" icon={<PlusOutlined />} disabled={shell.busy}>
+            {shell.busy ? 'Adding user…' : 'Add user'}
+          </Button>,
+        }}>
+        <ProFormText name="name" label="Display name" fieldProps={{ maxLength: 180 }} rules={[{ required: true }]} />
+        <ProFormText name="email" label="Email" fieldProps={{ maxLength: 254, autoComplete: 'off' }}
+          rules={[{ required: true }, { type: 'email' }]} />
+        <ProFormText.Password name="password" label="Password" fieldProps={{ maxLength: 72, autoComplete: 'new-password' }}
+          rules={[{ required: true }, { min: 12 }]} />
+      </ProForm>
     </Panel>
 
     <Panel
       title="Accounts"
       description="Deactivating blocks sign-in but keeps every journal, invoice and approval intact. Deleting is only possible for an account that has never touched the ledger."
-      aside={<span className="count">{users.length} accounts</span>}>
-      <Table columns={7} isEmpty={!users.length} empty="No accounts yet."
-        head={<tr><th>User</th><th>Email</th><th>Role</th><th className="right">Companies</th><th>Two-factor</th><th>Status</th><th>Action</th></tr>}>
-        {users.map(user => {
-          const isSelf = user.email.toLowerCase() === currentEmail.toLowerCase();
-          return <tr key={user.id}>
-            <td>{user.displayName}</td>
-            <td className="mono">{user.email}</td>
-            <td><span className="chip">{user.admin ? 'Administrator' : 'User'}</span></td>
-            <td className="right">{user.companyCount}</td>
-            <td><span className="chip">{user.mfaEnabled ? 'On' : 'Off'}</span></td>
-            <td><span className={user.active ? 'posted' : 'draft'}>{user.active ? 'Active' : 'Deactivated'}</span></td>
-            <td>{isSelf ? <span className="muted">This is you</span> : <span className="inline">
-              {user.active
-                ? <button className="small secondary" disabled={shell.busy} onClick={() => setActive(user, false)}>
-                  <UserX size={13} />Deactivate</button>
-                : <button className="small secondary" disabled={shell.busy} onClick={() => setActive(user, true)}>
-                  <UserCheck size={13} />Activate</button>}
-              {user.mfaEnabled && <button className="small secondary" disabled={shell.busy} onClick={() => resetMfa(user)}>
-                <KeyRound size={13} />Reset 2FA</button>}
-              <button className="small danger" disabled={shell.busy} onClick={() => remove(user)}>
-                <Trash2 size={13} />Delete</button>
-            </span>}</td>
-          </tr>;
-        })}
-      </Table>
+      aside={<Tag>{users.length} accounts</Tag>}>
+      <ProTable<User> rowKey="id" columns={columns} dataSource={users}
+        search={false} options={false} toolBarRender={false} cardProps={false}
+        pagination={{ pageSize: 10, hideOnSinglePage: true }}
+        locale={{ emptyText: 'No accounts yet.' }} />
     </Panel>
   </>;
 }

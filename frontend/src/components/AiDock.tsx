@@ -1,4 +1,5 @@
-import { Bot, Maximize2, Sparkles, X } from 'lucide-react';
+import { Button, Drawer, Empty, FloatButton } from 'antd';
+import { ExpandOutlined, RobotOutlined } from '@ant-design/icons';
 import AiWorkspace from '../AiWorkspace';
 
 export default function AiDock({ open, onOpenChange, onOpenFullPage, hidden, companyId, onChanged }: {
@@ -6,23 +7,15 @@ export default function AiDock({ open, onOpenChange, onOpenFullPage, hidden, com
   hidden: boolean; companyId: number | ''; onChanged: () => Promise<void>;
 }) {
   return <>
-    <div className={`aipopup${open && !hidden ? ' open' : ''}`} role="dialog" aria-label="AI assistant">
-      <div className="aipopup-head">
-        <Bot size={17} /><strong>AI assistant</strong>
-        <button className="small secondary" onClick={onOpenFullPage}><Maximize2 size={13} />Full page</button>
-        <button className="small secondary" aria-label="Close AI assistant" onClick={() => onOpenChange(false)}>
-          <X size={14} />
-        </button>
-      </div>
+    <Drawer open={open && !hidden} onClose={() => onOpenChange(false)} width={440} mask={false}
+      title={<><RobotOutlined /> AI assistant</>}
+      extra={<Button size="small" icon={<ExpandOutlined />} onClick={onOpenFullPage}>Full page</Button>}>
       {companyId !== ''
         ? <AiWorkspace compact companyId={Number(companyId)} onChanged={onChanged} onOpenFull={onOpenFullPage} />
-        : <p className="empty">Select or create a company to use the AI assistant.</p>}
-    </div>
+        : <Empty description="Select or create a company to use the AI assistant." />}
+    </Drawer>
 
-    {!hidden && <button className="aifab" title="AI assistant"
-      aria-label={open ? 'Close AI assistant' : 'Open AI assistant'}
-      onClick={() => onOpenChange(!open)}>
-      {open ? <X size={24} /> : <Sparkles size={24} />}
-    </button>}
+    {!hidden && !open && <FloatButton type="primary" icon={<RobotOutlined />} tooltip="AI assistant"
+      aria-label="Open AI assistant" onClick={() => onOpenChange(true)} />}
   </>;
 }

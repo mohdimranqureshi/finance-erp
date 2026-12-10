@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, Check, ClipboardCheck, Send, X } from 'lucide-react';
+import { Alert, Avatar, Badge, Button, Card, Empty, Flex, Form, Input, Radio, Select, Space, Spin, Table, Tag, Typography } from 'antd';
+import { CheckOutlined, CloseOutlined, FileSearchOutlined, RobotOutlined, SendOutlined } from '@ant-design/icons';
 import { api, money } from './api';
 import { useToastFeed } from './toast';
+import { Panel } from './ui';
 import AiInsights, { FigureList, type Figure } from './AiInsights';
 
 type Issue = { code: string; message: string };
@@ -85,71 +87,95 @@ export default function AiWorkspace({ companyId, onChanged, compact = false, onO
     const f = fix[p.id] || {};
     const codes = p.blockers.map(b => b.code);
     const doc = p.kind !== 'JOURNAL_DRAFT', sale = p.kind === 'SALES_EXTRACTION';
-    return <div key={p.id} className="alert" style={{ marginBottom: 12 }}>
-      <strong>{sale ? 'Sales invoice' : p.kind === 'BILL_EXTRACTION' ? `Purchase bill ${p.payload.vendorInvoiceNumber || '(no number)'}` : `Journal: ${p.payload.description}`}</strong>
-      {p.confidence != null && <span className="chip" style={{ marginLeft: 8 }}>confidence {Math.round(Number(p.confidence) * 100)}%</span>}
-      {doc && <p>{(sale ? p.payload.customerName : p.payload.vendorName) || (sale ? 'Unknown customer' : 'Unknown vendor')} · {(sale ? p.payload.invoiceDate : p.payload.billDate) || 'no date'} · computed total {money(p.payload.computedTotal)}{p.payload.tdsSection ? ` · TDS ${p.payload.tdsSection} @ ${p.payload.tdsRate}% (verify)` : ''}</p>}
-      <div className="tablewrap"><table><thead>{doc
-        ? <tr><th>Description</th><th>HSN/SAC</th><th className="right">Qty</th><th className="right">Price</th><th className="right">GST %</th></tr>
-        : <tr><th>Account</th><th className="right">Debit</th><th className="right">Credit</th></tr>}</thead><tbody>
-        {p.payload.lines.map((l: any, i: number) => doc
-          ? <tr key={i}><td>{l.description}</td><td className="mono">{l.hsnSac}</td><td className="right">{l.quantity}</td><td className="right">{money(l.unitPrice)}</td><td className="right">{l.gstRate}</td></tr>
-          : <tr key={i}><td>{l.accountCode} — {l.accountName}</td><td className="right">{money(l.debit)}</td><td className="right">{money(l.credit)}</td></tr>)}</tbody></table></div>
-      {p.warnings.map((w, i) => <p key={i} className="hint">Check: {w.message}</p>)}
-      {p.blockers.map((b, i) => <p key={i} className="hint"><strong>Fix: </strong>{b.message}</p>)}
-      <div className="accountform">
-        {codes.includes('VENDOR') && <label>Vendor<select value={f.vendorId || ''} onChange={e => setFixField(p.id, { vendorId: e.target.value })}><option value="">Select</option>{vendors.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label>}
-        {codes.includes('CUSTOMER') && <label>Customer<select value={f.vendorId || ''} onChange={e => setFixField(p.id, { vendorId: e.target.value })}><option value="">Select</option>{customers.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label>}
-        {codes.includes('INVOICE_NUMBER') && <label>Invoice number<input value={f.number || ''} onChange={e => setFixField(p.id, { number: e.target.value })} /></label>}
-        {codes.includes('INVOICE_DATE') && <label>Invoice date<input type="date" value={f.date || ''} onChange={e => setFixField(p.id, { date: e.target.value })} /></label>}
-        <button disabled={busy} onClick={() => accept(p)}><Check size={15} />Accept as draft</button>
-        <button className="secondary" disabled={busy} onClick={() => reject(p)}><X size={15} />Reject</button>
-      </div>
-    </div>;
+    return <Card key={p.id} size="small" style={{ marginBlockEnd: 12 }}>
+      <Space direction="vertical" size={8} style={{ width: '100%' }}>
+        <Space wrap>
+          <strong>{sale ? 'Sales invoice' : p.kind === 'BILL_EXTRACTION' ? `Purchase bill ${p.payload.vendorInvoiceNumber || '(no number)'}` : `Journal: ${p.payload.description}`}</strong>
+          {p.confidence != null && <Tag>confidence {Math.round(Number(p.confidence) * 100)}%</Tag>}
+        </Space>
+        {doc && <Typography.Text>{(sale ? p.payload.customerName : p.payload.vendorName) || (sale ? 'Unknown customer' : 'Unknown vendor')} · {(sale ? p.payload.invoiceDate : p.payload.billDate) || 'no date'} · computed total {money(p.payload.computedTotal)}{p.payload.tdsSection ? ` · TDS ${p.payload.tdsSection} @ ${p.payload.tdsRate}% (verify)` : ''}</Typography.Text>}
+        <Table size="small" pagination={false} rowKey={(_, i) => String(i)} dataSource={p.payload.lines} scroll={{ x: 'max-content' }}
+          columns={doc ? [
+            { title: 'Description', dataIndex: 'description' },
+            { title: 'HSN/SAC', dataIndex: 'hsnSac', render: (v: string) => <Typography.Text code>{v}</Typography.Text> },
+            { title: 'Qty', dataIndex: 'quantity', align: 'right' },
+            { title: 'Price', dataIndex: 'unitPrice', align: 'right', render: (v: number) => money(v) },
+            { title: 'GST %', dataIndex: 'gstRate', align: 'right' },
+          ] : [
+            { title: 'Account', key: 'account', render: (_: unknown, l: any) => `${l.accountCode} — ${l.accountName}` },
+            { title: 'Debit', dataIndex: 'debit', align: 'right', render: (v: number) => money(v) },
+            { title: 'Credit', dataIndex: 'credit', align: 'right', render: (v: number) => money(v) },
+          ]} />
+        {p.warnings.map((w, i) => <Typography.Text key={i} type="secondary">Check: {w.message}</Typography.Text>)}
+        {p.blockers.map((b, i) => <Typography.Text key={i} type="secondary"><strong>Fix: </strong>{b.message}</Typography.Text>)}
+        <Form layout="inline" style={{ rowGap: 8 }}>
+          {codes.includes('VENDOR') && <Form.Item label="Vendor"><Select value={f.vendorId || undefined} placeholder="Select" style={{ minWidth: 180 }} onChange={v => setFixField(p.id, { vendorId: v })} options={vendors.map(v => ({ value: String(v.id), label: v.name }))} /></Form.Item>}
+          {codes.includes('CUSTOMER') && <Form.Item label="Customer"><Select value={f.vendorId || undefined} placeholder="Select" style={{ minWidth: 180 }} onChange={v => setFixField(p.id, { vendorId: v })} options={customers.map(v => ({ value: String(v.id), label: v.name }))} /></Form.Item>}
+          {codes.includes('INVOICE_NUMBER') && <Form.Item label="Invoice number"><Input value={f.number || ''} onChange={e => setFixField(p.id, { number: e.target.value })} /></Form.Item>}
+          {codes.includes('INVOICE_DATE') && <Form.Item label="Invoice date"><Input type="date" value={f.date || ''} onChange={e => setFixField(p.id, { date: e.target.value })} /></Form.Item>}
+          <Form.Item><Space>
+            <Button type="primary" icon={<CheckOutlined />} disabled={busy} onClick={() => accept(p)}>Accept as draft</Button>
+            <Button icon={<CloseOutlined />} disabled={busy} onClick={() => reject(p)}>Reject</Button>
+          </Space></Form.Item>
+        </Form>
+      </Space>
+    </Card>;
   };
 
   useToastFeed(error, message);
   return <>
-    {status && !status.enabled && <div className="alert"><Bot size={15} /> AI provider not configured. {status.message}</div>}
+    {status && !status.enabled && <Alert type="warning" showIcon icon={<RobotOutlined />} style={{ marginBlockEnd: 14 }} message={`AI provider not configured. ${status.message}`} />}
 
-    <section className="aichat">
-      <div className="aichat-head">
-        <div className="avatar"><Bot size={19} /></div>
-        <div><h2>Finora AI assistant</h2><p>{status?.enabled ? `Model ${status.model}. ` : ''}Answers come only from this company's P&amp;L, balance sheet, GST and open items. AI proposes; people approve.</p></div>
-      </div>
-      <div className="aichat-thread">
-        {!messages.length && <div className="aichat-empty">
-          <Bot size={30} /><h3>What would you like to know?</h3>
-          <p>Ask about your numbers, draft a journal from plain words, or capture a vendor bill.</p>
-          <div className="aichat-suggest">{SUGGESTIONS.map(s => <button key={s} disabled={busy || !status?.enabled} onClick={() => send(s)}>{s}</button>)}</div>
-        </div>}
-        {messages.map((m, i) => <div key={i} className={`msg ${m.role}${m.error ? ' error' : ''}${m.pending ? ' pending' : ''}`}>
-          {m.text}
-          {m.figures && m.figures.length > 0 && <FigureList figures={m.figures} basis={m.basis} base={base} />}
-          {m.notice && <p className="meta">{m.notice}</p>}
-          {m.findings && m.findings.length > 0 && <div className="tablewrap"><table><thead><tr><th>Severity</th><th>Finding</th><th>Detail</th><th className="right">Items</th></tr></thead><tbody>
-            {m.findings.map(f => <tr key={f.code}><td><span className="chip">{f.severity}</span></td><td>{f.title}</td><td>{f.detail}</td><td className="right">{f.count}</td></tr>)}</tbody></table></div>}
-        </div>)}
-        <div ref={threadEnd} />
-      </div>
-      <form className="aichat-composer" onSubmit={e => { e.preventDefault(); send(); }}>
-        <div className="aichat-modes">
-          {(Object.keys(MODES) as Mode[]).map(k => <button type="button" key={k} className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{MODES[k].label}</button>)}
-          <button type="button" className="spacer" disabled={busy} onClick={closeReview}><ClipboardCheck size={14} />Run close review</button>
+    <Panel title={<Space><Avatar icon={<RobotOutlined />} />Finora AI assistant</Space>}>
+      <Space direction="vertical" size={12} style={{ width: '100%' }}>
+        <Typography.Text type="secondary">{status?.enabled ? `Model ${status.model}. ` : ''}Answers come only from this company's P&amp;L, balance sheet, GST and open items. AI proposes; people approve.</Typography.Text>
+        <div style={{ maxHeight: compact ? 360 : 520, overflowY: 'auto' }}>
+          {!messages.length && <Empty image={<RobotOutlined style={{ fontSize: 30 }} />} description={<Space direction="vertical" size={4}>
+            <Typography.Title level={5} style={{ margin: 0 }}>What would you like to know?</Typography.Title>
+            <Typography.Text type="secondary">Ask about your numbers, draft a journal from plain words, or capture a vendor bill.</Typography.Text>
+          </Space>}>
+            <Flex vertical gap={8} align="center">{SUGGESTIONS.map(s => <Button key={s} disabled={busy || !status?.enabled} onClick={() => send(s)}>{s}</Button>)}</Flex>
+          </Empty>}
+          <Flex vertical gap={8}>
+            {messages.map((m, i) => <Flex key={i} justify={m.role === 'user' ? 'flex-end' : 'flex-start'}>
+              <Card size="small" style={{ maxWidth: '92%' }}>
+                <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                  {m.error ? <Alert type="error" showIcon message={m.text} />
+                    : m.pending ? <Space><Spin size="small" /><Typography.Text type="secondary">{m.text}</Typography.Text></Space>
+                    : <Typography.Text style={{ whiteSpace: 'pre-wrap' }}>{m.text}</Typography.Text>}
+                  {m.figures && m.figures.length > 0 && <FigureList figures={m.figures} basis={m.basis} base={base} />}
+                  {m.notice && <Typography.Text type="secondary">{m.notice}</Typography.Text>}
+                  {m.findings && m.findings.length > 0 && <Table size="small" pagination={false} rowKey="code" dataSource={m.findings} scroll={{ x: 'max-content' }} columns={[
+                    { title: 'Severity', dataIndex: 'severity', render: (v: string) => <Tag>{v}</Tag> },
+                    { title: 'Finding', dataIndex: 'title' },
+                    { title: 'Detail', dataIndex: 'detail' },
+                    { title: 'Items', dataIndex: 'count', align: 'right' },
+                  ]} />}
+                </Space>
+              </Card>
+            </Flex>)}
+          </Flex>
+          <div ref={threadEnd} />
         </div>
-        <div className="aichat-input">
-          <textarea value={input} rows={mode === 'bill' ? 4 : 1} maxLength={mode === 'ask' ? 500 : mode === 'journal' ? 1000 : 20000} placeholder={MODES[mode].placeholder} disabled={!status?.enabled}
+        <Flex wrap="wrap" gap={8} justify="space-between">
+          <Radio.Group optionType="button" buttonStyle="solid" size={compact ? 'small' : 'middle'} value={mode} onChange={e => setMode(e.target.value)}
+            options={(Object.keys(MODES) as Mode[]).map(k => ({ value: k, label: MODES[k].label }))} />
+          <Button size={compact ? 'small' : 'middle'} icon={<FileSearchOutlined />} disabled={busy} onClick={closeReview}>Run close review</Button>
+        </Flex>
+        <Flex gap={8} align="flex-end">
+          <Input.TextArea value={input} rows={mode === 'bill' ? 4 : 1} maxLength={mode === 'ask' ? 500 : mode === 'journal' ? 1000 : 20000} placeholder={MODES[mode].placeholder} disabled={!status?.enabled}
             onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && mode !== 'bill') { e.preventDefault(); send(); } }} />
-          <button disabled={busy || !input.trim() || !status?.enabled}><Send size={15} />Send</button>
-        </div>
-        <p className="aichat-foot">Each message is answered independently from your current books; earlier messages are not remembered. GSTIN, HSN/SAC, GST slabs, duplicates and totals are validated by the server.</p>
-      </form>
-    </section>
+          <Button type="primary" icon={<SendOutlined />} disabled={busy || !input.trim() || !status?.enabled} onClick={() => send()}>Send</Button>
+        </Flex>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>Each message is answered independently from your current books; earlier messages are not remembered. GSTIN, HSN/SAC, GST slabs, duplicates and totals are validated by the server.</Typography.Text>
+      </Space>
+    </Panel>
 
-    {compact ? (proposals.length > 0 && <div className="aipopup-review"><span>{proposals.length} AI proposal{proposals.length > 1 ? 's' : ''} awaiting your review</span><button className="small" onClick={onOpenFull}>Review</button></div>) : <section className="panel below">
-      <div className="panelhead"><div><h2>Awaiting your review</h2><p>Accepting creates a DRAFT; a different person must still approve it</p></div><span className="count">{proposals.length}</span></div>
-      {proposals.map(card)}{!proposals.length && <p className="empty">No pending AI proposals.</p>}
-    </section>}
+    {compact ? (proposals.length > 0 && <Alert type="info" showIcon style={{ marginBlockStart: 16 }} message={`${proposals.length} AI proposal${proposals.length > 1 ? 's' : ''} awaiting your review`}
+      action={<Button size="small" onClick={onOpenFull}>Review</Button>} />)
+      : <Panel title="Awaiting your review" description="Accepting creates a DRAFT; a different person must still approve it" aside={<Badge count={proposals.length} showZero />}>
+        {proposals.map(card)}{!proposals.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No pending AI proposals." />}
+      </Panel>}
 
     {!compact && <AiInsights companyId={companyId} enabled={!!status?.enabled} onProposals={load} />}
   </>;

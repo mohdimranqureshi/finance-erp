@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import dayjs from 'dayjs';
+import { Alert, Button, Col, DatePicker, Empty, Form, Input, InputNumber, Row, Select, Space, Table, Tag, Typography } from 'antd';
 import { api, money } from '../api';
-import { Panel, Stat, Table } from '../ui';
+import { Panel, Stat } from '../ui';
 import type { Account, Shell } from '../types';
 
 type Heads = { taxable?: number; igst: number; cgst: number; sgst: number; total: number };
@@ -30,23 +32,28 @@ const quarterOf = (d: Date) => Math.floor(((d.getMonth() + 9) % 12) / 3) + 1;
 const today = () => new Date().toISOString().slice(0, 10);
 const yearAgo = () => { const d = new Date(); d.setFullYear(d.getFullYear() - 1); return d.toISOString().slice(0, 10); };
 
-const HeadRow = ({ label, h }: { label: string; h?: Heads }) => h ? <tr>
-  <td>{label}</td><td className="right">{h.taxable !== undefined ? money(h.taxable) : ''}</td>
-  <td className="right">{money(h.igst)}</td><td className="right">{money(h.cgst)}</td><td className="right">{money(h.sgst)}</td><td className="right">{money(h.total)}</td></tr> : null;
+type G3bRow = { key: string; section?: string; label?: string; h?: Heads; nil?: number };
+type ChallanValues = {
+  bsr: string; serial: string; depDate: string; bank?: number; interest?: number | null; fee?: number | null; expense?: number;
+};
+
+const dateItem = {
+  getValueProps: (v?: string) => ({ value: v ? dayjs(v) : null }),
+  normalize: (v?: dayjs.Dayjs | null) => (v ? v.format('YYYY-MM-DD') : ''),
+};
 
 export default function ReturnsView({ companyId, accounts, shell }: { companyId: number | ''; accounts: Account[]; shell: Shell }) {
   const base = `/api/v1/companies/${companyId}`;
-  const [period, setPeriod] = useState(prevMonth());
-  const [basis, setBasis] = useState('books');
+  const [gstForm] = Form.useForm<{ period: string; basis: string }>();
+  const [challanForm] = Form.useForm<ChallanValues>();
   const [g, setG] = useState<Gstr3b | null>(null);
 
   const [deductions, setDeductions] = useState<Deduction[]>([]);
   const [challans, setChallans] = useState<Challan[]>([]);
   const [picked, setPicked] = useState<Set<number>>(new Set());
-  const [bsr, setBsr] = useState(''), [serial, setSerial] = useState(''), [depDate, setDepDate] = useState(today());
-  const [bank, setBank] = useState(''), [interest, setInterest] = useState(''), [fee, setFee] = useState(''), [expense, setExpense] = useState('');
-  const [fy, setFy] = useState(fyOf(new Date())), [quarter, setQuarter] = useState(quarterOf(new Date()));
   const [q, setQ] = useState<Return26q | null>(null);
+  const interest = Form.useWatch('interest', challanForm);
+  const fee = Form.useWatch('fee', challanForm);
 
   const loadTds = useCallback(async () => {
     if (companyId === '') return;
@@ -58,16 +65,15 @@ export default function ReturnsView({ companyId, accounts, shell }: { companyId:
   }, [base, companyId]);
   useEffect(() => { setG(null); setQ(null); loadTds().catch(e => shell.notify(e.message)); }, [loadTds]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const runGstr3b = () => shell.run(async () => {
+  const runGstr3b = ({ period, basis }: { period: string; basis: string }) => shell.run(async () => {
     if (!/^(0[1-9]|1[0-2])\d{4}$/.test(period)) throw Error('Enter the period as MMYYYY, for example 042026.');
     setG(await api<Gstr3b>(`${base}/gst/gstr3b?period=${period}&itcBasis=${basis}`));
   });
 
   const selected = deductions.filter(d => picked.has(d.billId));
   const selectedTotal = selected.reduce((s, d) => s + Number(d.unallocated), 0);
-  const toggle = (id: number) => setPicked(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
-  const recordChallan = () => shell.run(async () => {
+  const recordChallan = ({ bsr, serial, depDate, bank, interest, fee, expense }: ChallanValues) => shell.run(async () => {
     if (!selected.length) throw Error('Tick the deductions this challan paid.');
     if (!bank) throw Error('Choose the bank account the tax was paid from.');
     await api(`${base}/tds/challans`, { method: 'POST', body: JSON.stringify({
@@ -75,96 +81,167 @@ export default function ReturnsView({ companyId, accounts, shell }: { companyId:
       interestAmount: interest ? Number(interest) : 0, feeAmount: fee ? Number(fee) : 0,
       bankAccountId: Number(bank), expenseAccountId: expense ? Number(expense) : null,
       allocations: selected.map(d => ({ billId: d.billId, amount: d.unallocated })) }) });
-    setPicked(new Set()); setBsr(''); setSerial(''); setInterest(''); setFee('');
+    setPicked(new Set());
+    challanForm.setFieldsValue({ bsr: '', serial: '', interest: undefined, fee: undefined });
     await loadTds();
     shell.notify('Challan recorded with a draft journal. It needs independent approval before it reaches the ledger.');
   });
 
-  const run26q = () => shell.run(async () => setQ(await api<Return26q>(`${base}/tds/26q?fy=${fy}&quarter=${quarter}`)));
+  const run26q = ({ fy, quarter }: { fy: string; quarter: number }) =>
+    shell.run(async () => setQ(await api<Return26q>(`${base}/tds/26q?fy=${fy}&quarter=${quarter}`)));
 
-  if (companyId === '') return <p className="empty">Select or create a company first.</p>;
+  if (companyId === '') return <Empty description="Select or create a company first." />;
   const banks = accounts.filter(a => a.accountType === 'ASSET'), expenses = accounts.filter(a => a.accountType === 'EXPENSE');
-  const cols = <tr><th>Item</th><th className="right">Taxable</th><th className="right">IGST</th><th className="right">CGST</th><th className="right">SGST</th><th className="right">Total</th></tr>;
+  const accountOptions = (list: Account[]) => list.map(a => ({ value: a.id, label: `${a.code} — ${a.name}` }));
+  const head = (label: string, h?: Heads): G3bRow[] => h ? [{ key: label, label, h }] : [];
+  const gRows: G3bRow[] = g ? [
+    { key: 's31', section: '3.1 Outward and reverse-charge supplies' },
+    ...head('Taxable outward supplies (net of credit notes)', g.table3_1.a_outwardTaxable),
+    { key: 'nil', label: 'Nil-rated, exempt', nil: g.table3_1.c_nilRatedExempt.taxable },
+    ...head('Inward supplies liable to reverse charge', g.table3_1.d_inwardReverseCharge),
+    { key: 's4', section: '4 Eligible ITC' },
+    ...head('Reverse-charge ITC', g.table4.a3_inwardReverseCharge),
+    ...head('All other ITC', g.table4.a5_allOtherItc),
+    ...head('Supplier credit notes netted', g.table4.a5_supplierCreditNotesNetted),
+    ...head('Ineligible ITC (costed)', g.table4.d2_ineligibleItc),
+    { key: 's61', section: '6.1 Payment of tax' },
+    ...head('Tax liability (forward charge)', g.table6_1.liability),
+    ...head('Cash for forward charge', g.table6_1.cashForForwardCharge),
+    ...head('Cash for reverse charge', g.table6_1.cashForReverseCharge),
+    ...head('ITC carried forward', g.table6_1.itcCarriedForward),
+  ] : [];
+  const spanSection = (r: G3bRow, first: boolean) => ({ colSpan: r.section ? (first ? 6 : 0) : 1 });
+  const headCol = (title: string, pick: (h: Heads) => number | undefined, nilCol = false) => ({
+    title, align: 'right' as const, onCell: (r: G3bRow) => spanSection(r, false),
+    render: (_: unknown, r: G3bRow) => {
+      if (r.nil !== undefined) return nilCol ? money(r.nil) : '';
+      const v = r.h && pick(r.h);
+      return v === undefined ? '' : money(v);
+    },
+  });
 
   return <>
     <Panel title="GSTR-3B working sheet" description="Computed from posted journals for the month, with ITC set off in the order the law requires. Use it to review before you file on the GST portal; this app does not file returns."
-      aside={<span className="count">Review aid</span>}>
-      <form className="accountform" onSubmit={e => { e.preventDefault(); runGstr3b(); }}>
-        <label>Period (MMYYYY)<input value={period} onChange={e => setPeriod(e.target.value)} maxLength={6} inputMode="numeric" required /></label>
-        <label>ITC taken from<select value={basis} onChange={e => setBasis(e.target.value)}>
-          <option value="books">Your books</option><option value="gstr2b">GSTR-2B (imported)</option></select></label>
-        <button disabled={shell.busy}>Compute</button>
-      </form>
+      aside={<Tag>Review aid</Tag>}>
+      <Form form={gstForm} layout="inline" initialValues={{ period: prevMonth(), basis: 'books' }}
+        onFinish={values => { runGstr3b(values); }}>
+        <Form.Item label="Period (MMYYYY)" name="period" rules={[{ required: true }]}>
+          <Input maxLength={6} inputMode="numeric" />
+        </Form.Item>
+        <Form.Item label="ITC taken from" name="basis">
+          <Select style={{ minWidth: 180 }} options={[
+            { value: 'books', label: 'Your books' }, { value: 'gstr2b', label: 'GSTR-2B (imported)' }]} />
+        </Form.Item>
+        <Form.Item><Button type="primary" htmlType="submit" disabled={shell.busy}>Compute</Button></Form.Item>
+      </Form>
       {g && <>
-        {g.warnings.map((w, i) => <div key={i} className="alert" role="status">{w}</div>)}
-        <section className="stats">
-          <Stat label="Cash to pay" value={money(g.table6_1.totalCash.total)} note="Forward charge plus reverse charge" />
-          <Stat label="Of which reverse charge" value={money(g.table6_1.cashForReverseCharge.total)} note="Always paid in cash" />
-          <Stat label="Net ITC available" value={money(g.table4.c_netItcAvailable.total)} note={g.itcBasis === 'gstr2b' ? 'Per GSTR-2B' : 'Per your books'} />
-          <Stat label="ITC carried forward" value={money(g.table6_1.itcCarriedForward.total)} note="Unused credit" />
-        </section>
-        <Table columns={6} isEmpty={false} empty="" head={cols}>
-          <tr><th colSpan={6}>3.1 Outward and reverse-charge supplies</th></tr>
-          <HeadRow label="Taxable outward supplies (net of credit notes)" h={g.table3_1.a_outwardTaxable} />
-          <tr><td>Nil-rated, exempt</td><td className="right">{money(g.table3_1.c_nilRatedExempt.taxable)}</td><td colSpan={4} /></tr>
-          <HeadRow label="Inward supplies liable to reverse charge" h={g.table3_1.d_inwardReverseCharge} />
-          <tr><th colSpan={6}>4 Eligible ITC</th></tr>
-          <HeadRow label="Reverse-charge ITC" h={g.table4.a3_inwardReverseCharge} />
-          <HeadRow label="All other ITC" h={g.table4.a5_allOtherItc} />
-          <HeadRow label="Supplier credit notes netted" h={g.table4.a5_supplierCreditNotesNetted} />
-          <HeadRow label="Ineligible ITC (costed)" h={g.table4.d2_ineligibleItc} />
-          <tr><th colSpan={6}>6.1 Payment of tax</th></tr>
-          <HeadRow label="Tax liability (forward charge)" h={g.table6_1.liability} />
-          <HeadRow label="Cash for forward charge" h={g.table6_1.cashForForwardCharge} />
-          <HeadRow label="Cash for reverse charge" h={g.table6_1.cashForReverseCharge} />
-          <HeadRow label="ITC carried forward" h={g.table6_1.itcCarriedForward} />
-        </Table>
-        {g.table3_2_interStateToUnregistered.length > 0 && <p className="hint">Inter-state supplies to unregistered buyers: {g.table3_2_interStateToUnregistered.map(r => `state ${r.placeOfSupply} ${money(r.taxable)}`).join(', ')}</p>}
-        <p className="hint">{g.note}</p>
+        {g.warnings.map((w, i) => <Alert key={i} type="warning" showIcon message={w} style={{ marginBlockStart: 12 }} />)}
+        <Row gutter={[16, 16]} style={{ marginBlock: 16 }}>
+          <Col xs={24} sm={12} lg={6}><Stat label="Cash to pay" value={money(g.table6_1.totalCash.total)} note="Forward charge plus reverse charge" /></Col>
+          <Col xs={24} sm={12} lg={6}><Stat label="Of which reverse charge" value={money(g.table6_1.cashForReverseCharge.total)} note="Always paid in cash" /></Col>
+          <Col xs={24} sm={12} lg={6}><Stat label="Net ITC available" value={money(g.table4.c_netItcAvailable.total)} note={g.itcBasis === 'gstr2b' ? 'Per GSTR-2B' : 'Per your books'} /></Col>
+          <Col xs={24} sm={12} lg={6}><Stat label="ITC carried forward" value={money(g.table6_1.itcCarriedForward.total)} note="Unused credit" /></Col>
+        </Row>
+        <Table<G3bRow> size="small" rowKey="key" pagination={false} dataSource={gRows}
+          columns={[
+            { title: 'Item', onCell: (r: G3bRow) => spanSection(r, true),
+              render: (_: unknown, r: G3bRow) => r.section ? <strong>{r.section}</strong> : r.label },
+            headCol('Taxable', h => h.taxable, true),
+            headCol('IGST', h => h.igst),
+            headCol('CGST', h => h.cgst),
+            headCol('SGST', h => h.sgst),
+            headCol('Total', h => h.total),
+          ]} />
+        {g.table3_2_interStateToUnregistered.length > 0 && <Typography.Paragraph type="secondary" style={{ marginBlockStart: 12 }}>
+          Inter-state supplies to unregistered buyers: {g.table3_2_interStateToUnregistered.map(r => `state ${r.placeOfSupply} ${money(r.taxable)}`).join(', ')}</Typography.Paragraph>}
+        <Typography.Paragraph type="secondary">{g.note}</Typography.Paragraph>
       </>}
     </Panel>
 
     <Panel title="TDS deposits" description="Tax you deducted from vendors and have not yet linked to a deposit. Tick what one challan paid, enter the details from the bank receipt, and a draft journal is created."
-      aside={<span className="count">{deductions.length} awaiting deposit</span>}>
-      <Table columns={7} isEmpty={!deductions.length} empty="All TDS deductions in the last year are linked to a challan."
-        head={<tr><th /><th>Bill</th><th>Vendor</th><th>Section</th><th className="right">TDS to deposit</th><th>Deduction</th><th>Due by</th></tr>}>
-        {deductions.map(d => <tr key={d.billId}>
-          <td><input type="checkbox" aria-label={`Select bill ${d.billNumber}`} checked={picked.has(d.billId)} onChange={() => toggle(d.billId)} /></td>
-          <td className="mono">{d.billNumber}</td><td>{d.vendorName}{d.panMissing && <> <span className="draft">PAN missing</span></>}</td>
-          <td>{d.section} @ {d.rate}%</td><td className="right">{money(d.unallocated)}</td><td>{d.deductionDate}</td>
-          <td className={new Date(d.depositDueDate) < new Date() ? 'draft' : ''}>{d.depositDueDate}</td></tr>)}
-      </Table>
-      {deductions.length > 0 && <form className="accountform" onSubmit={e => { e.preventDefault(); recordChallan(); }}>
-        <label>BSR code (7 digits)<input value={bsr} onChange={e => setBsr(e.target.value)} pattern="\d{7}" maxLength={7} required /></label>
-        <label>Challan serial<input value={serial} onChange={e => setSerial(e.target.value)} pattern="\d{1,5}" maxLength={5} required /></label>
-        <label>Deposit date<input type="date" value={depDate} onChange={e => setDepDate(e.target.value)} max={today()} required /></label>
-        <label>Paid from<select value={bank} onChange={e => setBank(e.target.value)} required><option value="">Select</option>{banks.map(a => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}</select></label>
-        <label>Interest (if any)<input type="number" min="0" step="0.01" value={interest} onChange={e => setInterest(e.target.value)} /></label>
-        <label>Late fee (if any)<input type="number" min="0" step="0.01" value={fee} onChange={e => setFee(e.target.value)} /></label>
-        {(Number(interest) > 0 || Number(fee) > 0) && <label>Expense account<select value={expense} onChange={e => setExpense(e.target.value)} required><option value="">Select</option>{expenses.map(a => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}</select></label>}
-        <button disabled={shell.busy || !picked.size}>Record challan for {money(selectedTotal)}</button>
-      </form>}
-      {challans.length > 0 && <Table columns={5} isEmpty={false} empty="" head={<tr><th>Challan</th><th>Date</th><th className="right">Tax</th><th className="right">Linked</th><th>Journal</th></tr>}>
-        {challans.slice(0, 10).map(c => <tr key={c.id}><td className="mono">{c.bsrCode}/{c.challanSerial}</td><td>{c.depositDate}</td>
-          <td className="right">{money(c.taxAmount)}</td><td className="right">{money(c.allocated)}</td><td><span className={c.journalStatus === 'POSTED' ? 'posted' : 'draft'}>{c.journalStatus}</span></td></tr>)}
-      </Table>}
+      aside={<Tag>{deductions.length} awaiting deposit</Tag>}>
+      <Table<Deduction> size="small" rowKey="billId" dataSource={deductions} pagination={{ pageSize: 10, hideOnSinglePage: true }}
+        locale={{ emptyText: 'All TDS deductions in the last year are linked to a challan.' }}
+        rowSelection={{ selectedRowKeys: [...picked], onChange: keys => setPicked(new Set(keys.map(Number))) }}
+        columns={[
+          { title: 'Bill', dataIndex: 'billNumber', render: (v: string) => <Typography.Text code>{v}</Typography.Text> },
+          { title: 'Vendor', render: (_: unknown, d: Deduction) => <Space size={4} wrap>
+            {d.vendorName}{d.panMissing && <Tag color="red">PAN missing</Tag>}</Space> },
+          { title: 'Section', render: (_: unknown, d: Deduction) => `${d.section} @ ${d.rate}%` },
+          { title: 'TDS to deposit', dataIndex: 'unallocated', align: 'right', render: (v: number) => money(v) },
+          { title: 'Deduction', dataIndex: 'deductionDate' },
+          { title: 'Due by', dataIndex: 'depositDueDate',
+            render: (v: string) => new Date(v) < new Date() ? <Tag color="red">{v}</Tag> : v },
+        ]} />
+      {deductions.length > 0 && <Form form={challanForm} layout="inline" style={{ marginBlockStart: 16, rowGap: 8 }}
+        initialValues={{ bsr: '', serial: '', depDate: today() }}
+        onFinish={values => { recordChallan(values); }}>
+        <Form.Item label="BSR code (7 digits)" name="bsr"
+          rules={[{ required: true }, { pattern: /^\d{7}$/, message: 'Enter 7 digits' }]}>
+          <Input maxLength={7} />
+        </Form.Item>
+        <Form.Item label="Challan serial" name="serial"
+          rules={[{ required: true }, { pattern: /^\d{1,5}$/, message: 'Enter up to 5 digits' }]}>
+          <Input maxLength={5} />
+        </Form.Item>
+        <Form.Item label="Deposit date" name="depDate" rules={[{ required: true }]} {...dateItem}>
+          <DatePicker allowClear={false} disabledDate={d => d.isAfter(dayjs(), 'day')} />
+        </Form.Item>
+        <Form.Item label="Paid from" name="bank" rules={[{ required: true, message: 'Select an account' }]}>
+          <Select showSearch optionFilterProp="label" placeholder="Select" style={{ minWidth: 220 }} options={accountOptions(banks)} />
+        </Form.Item>
+        <Form.Item label="Interest (if any)" name="interest"><InputNumber min={0} step={0.01} /></Form.Item>
+        <Form.Item label="Late fee (if any)" name="fee"><InputNumber min={0} step={0.01} /></Form.Item>
+        {(Number(interest) > 0 || Number(fee) > 0) && <Form.Item label="Expense account" name="expense"
+          rules={[{ required: true, message: 'Select an account' }]}>
+          <Select showSearch optionFilterProp="label" placeholder="Select" style={{ minWidth: 220 }} options={accountOptions(expenses)} />
+        </Form.Item>}
+        <Form.Item>
+          <Button type="primary" htmlType="submit" disabled={shell.busy || !picked.size}>
+            Record challan for {money(selectedTotal)}</Button>
+        </Form.Item>
+      </Form>}
+      {challans.length > 0 && <Table<Challan> size="small" rowKey="id" dataSource={challans.slice(0, 10)} pagination={false}
+        style={{ marginBlockStart: 16 }}
+        columns={[
+          { title: 'Challan', render: (_: unknown, c: Challan) => <Typography.Text code>{c.bsrCode}/{c.challanSerial}</Typography.Text> },
+          { title: 'Date', dataIndex: 'depositDate' },
+          { title: 'Tax', dataIndex: 'taxAmount', align: 'right', render: (v: number) => money(v) },
+          { title: 'Linked', dataIndex: 'allocated', align: 'right', render: (v: number) => money(v) },
+          { title: 'Journal', dataIndex: 'journalStatus',
+            render: (v: string) => <Tag color={v === 'POSTED' ? 'green' : 'orange'}>{v}</Tag> },
+        ]} />}
     </Panel>
 
     <Panel title="Form 26Q working data" description="Quarterly TDS return data with problems to fix first. Prepare and validate the actual file in the NSDL return preparation utility.">
-      <form className="accountform" onSubmit={e => { e.preventDefault(); run26q(); }}>
-        <label>Financial year<input value={fy} onChange={e => setFy(e.target.value)} pattern="\d{4}-\d{2}" placeholder="2026-27" required /></label>
-        <label>Quarter<select value={quarter} onChange={e => setQuarter(Number(e.target.value))}>{[1, 2, 3, 4].map(n => <option key={n} value={n}>Q{n}</option>)}</select></label>
-        <button disabled={shell.busy}>Show</button>
-      </form>
+      <Form layout="inline" initialValues={{ fy: fyOf(new Date()), quarter: quarterOf(new Date()) }}
+        onFinish={values => { run26q(values); }}>
+        <Form.Item label="Financial year" name="fy"
+          rules={[{ required: true }, { pattern: /^\d{4}-\d{2}$/, message: 'Use the format 2026-27' }]}>
+          <Input placeholder="2026-27" />
+        </Form.Item>
+        <Form.Item label="Quarter" name="quarter">
+          <Select style={{ minWidth: 90 }} options={[1, 2, 3, 4].map(n => ({ value: n, label: `Q${n}` }))} />
+        </Form.Item>
+        <Form.Item><Button type="primary" htmlType="submit" disabled={shell.busy}>Show</Button></Form.Item>
+      </Form>
       {q && <>
-        {q.problems.length > 0 && <div className="alert error" role="alert"><strong>Fix before filing</strong><ul>{q.problems.map((p, i) => <li key={i}>{p}</li>)}</ul></div>}
-        <p className="hint">Due {q.returnDueDate} · TDS deducted {money(q.totals.tdsDeducted)} · indicative late-deposit interest {money(q.totals.indicativeLateDepositInterest)}</p>
-        <Table columns={5} isEmpty={!q.deductees.length} empty="No TDS deducted in this quarter."
-          head={<tr><th>Vendor</th><th>PAN</th><th>Section</th><th className="right">TDS</th><th className="right">Late interest</th></tr>}>
-          {q.deductees.map(d => <tr key={d.billId}><td>{d.vendorName}<br /><small className="mono muted">{d.billNumber}</small></td><td className="mono">{d.pan || '—'}</td>
-            <td>{d.section}</td><td className="right">{money(d.tdsDeducted)}</td><td className="right">{money(d.indicativeLateDepositInterest)}</td></tr>)}
-        </Table>
-        <p className="hint">{q.note}</p>
+        {q.problems.length > 0 && <Alert type="error" showIcon style={{ marginBlockStart: 12 }}
+          message={<strong>Fix before filing</strong>}
+          description={<ul>{q.problems.map((p, i) => <li key={i}>{p}</li>)}</ul>} />}
+        <Typography.Paragraph type="secondary" style={{ marginBlock: 12 }}>
+          Due {q.returnDueDate} · TDS deducted {money(q.totals.tdsDeducted)} · indicative late-deposit interest {money(q.totals.indicativeLateDepositInterest)}</Typography.Paragraph>
+        <Table<Return26q['deductees'][number]> size="small" rowKey="billId" dataSource={q.deductees}
+          pagination={{ pageSize: 10, hideOnSinglePage: true }} locale={{ emptyText: 'No TDS deducted in this quarter.' }}
+          columns={[
+            { title: 'Vendor', render: (_: unknown, d) => <>{d.vendorName}
+              <div><Typography.Text type="secondary" code>{d.billNumber}</Typography.Text></div></> },
+            { title: 'PAN', dataIndex: 'pan', render: (v?: string | null) => v ? <Typography.Text code>{v}</Typography.Text> : '—' },
+            { title: 'Section', dataIndex: 'section' },
+            { title: 'TDS', dataIndex: 'tdsDeducted', align: 'right', render: (v: number) => money(v) },
+            { title: 'Late interest', dataIndex: 'indicativeLateDepositInterest', align: 'right', render: (v: number) => money(v) },
+          ]} />
+        <Typography.Paragraph type="secondary" style={{ marginBlockStart: 12 }}>{q.note}</Typography.Paragraph>
       </>}
     </Panel>
   </>;

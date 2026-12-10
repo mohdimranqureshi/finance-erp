@@ -1,7 +1,13 @@
 import { useEffect, useState } from 'react';
-import { FileText, Landmark, Pencil, Plus, Receipt, Sparkles, Users } from 'lucide-react';
+import type { ReactNode } from 'react';
+import dayjs from 'dayjs';
+import { Button, Space, Table, Tag, Typography } from 'antd';
+import { AccountBookOutlined, BankOutlined, BulbOutlined, EditOutlined, FileTextOutlined, PlusOutlined, TeamOutlined } from '@ant-design/icons';
+import { ProForm, ProFormDatePicker, ProFormDigit, ProFormSelect, ProFormSwitch, ProFormText, ProTable } from '@ant-design/pro-components';
+import type { ProColumns } from '@ant-design/pro-components';
 import { api, money } from './api';
 import { useToastFeed } from './toast';
+import { Alert, Panel } from './ui';
 import InvoiceUpload from './InvoiceUpload';
 
 type Account = { id: number; code: string; name: string; accountType: string };
@@ -15,29 +21,51 @@ type Row = { accountId: number; code: string; name: string; amount: number };
 type Pnl = { income: Row[]; expenses: Row[]; totalIncome: number; totalExpenses: number; netProfit: number };
 type Sheet = { assets: Row[]; liabilities: Row[]; equity: Row[]; accumulatedProfit: number; totalAssets: number; totalLiabilities: number; totalEquity: number; balanced: boolean };
 type Suggestion = { matched: boolean; reason: string; expenseAccount?: { id: number; code: string; name: string } | null; tdsSection?: string | null; indicativeTdsRate?: number | null; caveat?: string };
+type StatementRow = { key: string; code?: string; name: ReactNode; amount: ReactNode; strong?: boolean };
 
 const today = () => new Date().toISOString().slice(0, 10);
 const fyStart = () => { const d = new Date(); const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-04-01`; };
+const upper = (v?: string) => v?.toUpperCase();
+const col = { xs: 24, md: 12, xl: 6 };
+const hsnRule = { pattern: /^(\d{4}|\d{6}|\d{8})$/, message: 'Enter a 4, 6 or 8 digit HSN/SAC code' };
+const pinRule = { pattern: /^[1-9][0-9]{5}$/, message: 'Enter a valid 6 digit PIN code' };
+
+function StatementTable({ title, rows, footer }: { title: string; rows: StatementRow[]; footer: { label: ReactNode; amount: ReactNode } }) {
+  return <Table<StatementRow> style={{ marginBlockEnd: 16 }} size="small" bordered pagination={false} rowKey="key" dataSource={rows}
+    title={() => <Typography.Text strong>{title}</Typography.Text>}
+    columns={[
+      { title: 'Code', dataIndex: 'code', width: 120, render: (v: string | undefined) => v ? <Typography.Text code>{v}</Typography.Text> : null },
+      { title: 'Account', dataIndex: 'name', render: (v: ReactNode, r: StatementRow) => r.strong ? <Typography.Text strong>{v}</Typography.Text> : v },
+      { title: 'Amount', dataIndex: 'amount', align: 'right', render: (v: ReactNode, r: StatementRow) => r.strong ? <Typography.Text strong>{v}</Typography.Text> : v }
+    ]}
+    summary={() => <Table.Summary.Row>
+      <Table.Summary.Cell index={0} colSpan={2}><Typography.Text strong>{footer.label}</Typography.Text></Table.Summary.Cell>
+      <Table.Summary.Cell index={2} align="right"><Typography.Text strong>{footer.amount}</Typography.Text></Table.Summary.Cell>
+    </Table.Summary.Row>} />;
+}
 
 export default function IndiaModule({ companyId, accounts, onLedgerChanged }: { companyId: number; accounts: Account[]; onLedgerChanged: () => Promise<void> }) {
   const base = `/api/v1/companies/${companyId}`;
   const [ref, setRef] = useState<Reference | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
-  const [gstin, setGstin] = useState(''), [pan, setPan] = useState(''), [tan, setTan] = useState(''), [stateCode, setStateCode] = useState(''), [addr, setAddr] = useState(''), [city, setCity] = useState(''), [pin, setPin] = useState('');
   const [parties, setParties] = useState<Party[]>([]), [invoices, setInvoices] = useState<Doc[]>([]), [bills, setBills] = useState<Doc[]>([]);
-  const [pType, setPType] = useState('CUSTOMER'), [pName, setPName] = useState(''), [pGstin, setPGstin] = useState(''), [pState, setPState] = useState(''), [pAddr, setPAddr] = useState(''), [pCity, setPCity] = useState(''), [pPin, setPPin] = useState(''), [pEmail, setPEmail] = useState(''), [editingId, setEditingId] = useState<number | null>(null);
-  const [invCustomer, setInvCustomer] = useState(''), [invDate, setInvDate] = useState(today()), [invDesc, setInvDesc] = useState(''), [invHsn, setInvHsn] = useState('998314'), [invQty, setInvQty] = useState('1'), [invPrice, setInvPrice] = useState(''), [invRate, setInvRate] = useState('18'), [tcsSection, setTcsSection] = useState(''), [tcsRate, setTcsRate] = useState('');
-  const [billVendor, setBillVendor] = useState(''), [billNo, setBillNo] = useState(''), [billDate, setBillDate] = useState(today()), [billDesc, setBillDesc] = useState(''), [billHsn, setBillHsn] = useState('998311'), [billPrice, setBillPrice] = useState(''), [billRate, setBillRate] = useState('18'), [billAccount, setBillAccount] = useState(''), [billItc, setBillItc] = useState(true), [billRcm, setBillRcm] = useState(false), [tdsSection, setTdsSection] = useState(''), [tdsRate, setTdsRate] = useState('');
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
   const [gst, setGst] = useState<GstSummary | null>(null), [pnl, setPnl] = useState<Pnl | null>(null), [sheet, setSheet] = useState<Sheet | null>(null);
+  const [profileForm] = ProForm.useForm(), [partyForm] = ProForm.useForm(), [invoiceForm] = ProForm.useForm(), [billForm] = ProForm.useForm();
+  const tcsSection = ProForm.useWatch('tcsSection', invoiceForm) as string | undefined;
+  const tdsSection = ProForm.useWatch('tdsSection', billForm) as string | undefined;
+  const billDesc = ProForm.useWatch('description', billForm) as string | undefined;
 
   async function load() {
     const [p, i, b, prof] = await Promise.all([
       api<Party[]>(`${base}/parties`), api<Doc[]>(`${base}/sales-invoices`), api<Doc[]>(`${base}/purchase-bills`),
       api<{ gstin?: string; pan?: string; tan?: string; stateCode?: string; addressLine?: string; city?: string; pincode?: string }>(`${base}/india/profile`)]);
     setParties(p); setInvoices(i); setBills(b);
-    setGstin(prof.gstin || ''); setPan(prof.pan || ''); setTan(prof.tan || ''); setStateCode(prof.stateCode || '');
-    setAddr(prof.addressLine || ''); setCity(prof.city || ''); setPin(prof.pincode || '');
+    profileForm.setFieldsValue({
+      gstin: prof.gstin || '', pan: prof.pan || '', tan: prof.tan || '', stateCode: prof.stateCode || undefined,
+      addressLine: prof.addressLine || '', city: prof.city || '', pincode: prof.pincode || ''
+    });
   }
   useEffect(() => {
     api<Reference>('/api/v1/india/reference').then(setRef).catch(() => undefined);
@@ -50,42 +78,45 @@ export default function IndiaModule({ companyId, accounts, onLedgerChanged }: { 
   }
   const post = (url: string, body?: unknown) => api<Doc>(url, { method: 'POST', body: JSON.stringify(body ?? {}) });
 
-  const saveProfile = () => run(async () => {
-    await api(`${base}/india/profile`, { method: 'PUT', body: JSON.stringify({ gstin, pan, tan, stateCode, addressLine: addr, city, pincode: pin }) });
+  const saveProfile = (v: Record<string, string | undefined>) => run(async () => {
+    await api(`${base}/india/profile`, { method: 'PUT', body: JSON.stringify({ gstin: v.gstin ?? '', pan: v.pan ?? '', tan: v.tan ?? '', stateCode: v.stateCode ?? '', addressLine: v.addressLine ?? '', city: v.city ?? '', pincode: v.pincode ?? '' }) });
     setMessage('India GST profile saved.');
   });
   const seedChart = () => run(async () => {
     const r = await api<{ created: number }>(`${base}/india/chart-of-accounts`, { method: 'POST' });
     await onLedgerChanged(); setMessage(`Indian chart of accounts ready (${r.created} new accounts).`);
   });
-  const resetPartyForm = () => { setEditingId(null); setPType('CUSTOMER'); setPName(''); setPGstin(''); setPState(''); setPEmail(''); setPAddr(''); setPCity(''); setPPin(''); };
+  const resetPartyForm = () => { setEditingId(null); partyForm.resetFields(); };
   const editParty = (p: Party) => {
-    setEditingId(p.id); setPType(p.partyType); setPName(p.name); setPGstin(p.gstin || ''); setPState(p.stateCode.trim());
-    setPEmail(p.email || ''); setPAddr(p.addressLine || ''); setPCity(p.city || ''); setPPin(p.pincode || '');
+    setEditingId(p.id);
+    partyForm.setFieldsValue({
+      partyType: p.partyType, name: p.name, gstin: p.gstin || '', stateCode: p.stateCode.trim(),
+      email: p.email || '', addressLine: p.addressLine || '', city: p.city || '', pincode: p.pincode || ''
+    });
     setError(''); setMessage('');
   };
-  const addParty = () => run(async () => {
-    const body = { name: pName, gstin: pGstin, stateCode: pState, email: pEmail, addressLine: pAddr, city: pCity, pincode: pPin };
-    if (editingId === null) await api(`${base}/parties`, { method: 'POST', body: JSON.stringify({ partyType: pType, ...body }) });
+  const addParty = (v: Record<string, string | undefined>) => run(async () => {
+    const body = { name: v.name ?? '', gstin: v.gstin ?? '', stateCode: v.stateCode ?? '', email: v.email ?? '', addressLine: v.addressLine ?? '', city: v.city ?? '', pincode: v.pincode ?? '' };
+    if (editingId === null) await api(`${base}/parties`, { method: 'POST', body: JSON.stringify({ partyType: v.partyType, ...body }) });
     else await api(`${base}/parties/${editingId}`, { method: 'PUT', body: JSON.stringify(body) });
     const updated = editingId !== null;
     resetPartyForm(); await load(); setMessage(updated ? 'Party updated.' : 'Party added.');
   });
-  const createInvoice = () => run(async () => {
-    await post(`${base}/sales-invoices`, { customerId: Number(invCustomer), invoiceDate: invDate, tcsSection: tcsSection || null, tcsRate: tcsSection ? Number(tcsRate) : null, lines: [{ description: invDesc, hsnSac: invHsn, quantity: Number(invQty), unitPrice: Number(invPrice), gstRate: Number(invRate) }] });
-    setInvDesc(''); setInvPrice(''); setTcsSection(''); setTcsRate(''); await load(); setMessage('Draft invoice created with GST computed by place of supply.');
+  const createInvoice = (v: any) => run(async () => {
+    await post(`${base}/sales-invoices`, { customerId: Number(v.customerId), invoiceDate: v.invoiceDate, tcsSection: v.tcsSection || null, tcsRate: v.tcsSection ? Number(v.tcsRate ?? 0) : null, lines: [{ description: v.description, hsnSac: v.hsnSac, quantity: Number(v.quantity), unitPrice: Number(v.unitPrice), gstRate: Number(v.gstRate) }] });
+    invoiceForm.setFieldsValue({ description: '', unitPrice: undefined, tcsSection: '', tcsRate: undefined }); await load(); setMessage('Draft invoice created with GST computed by place of supply.');
   });
   const issueInvoice = (id: number) => run(async () => {
     const d = await post(`${base}/sales-invoices/${id}/issue`);
     await load(); await onLedgerChanged(); setMessage(`Issued ${d.invoiceNumber}. A draft journal #${d.journalEntryId} now needs independent approval.`);
   });
-  const createBill = () => run(async () => {
+  const createBill = (v: any) => run(async () => {
     await post(`${base}/purchase-bills`, {
-      vendorId: Number(billVendor), vendorInvoiceNumber: billNo, billDate, itcEligible: billItc, reverseCharge: billRcm,
-      tdsSection: tdsSection || null, tdsRate: tdsSection ? Number(tdsRate) : null,
-      lines: [{ description: billDesc, hsnSac: billHsn, quantity: 1, unitPrice: Number(billPrice), gstRate: Number(billRate), expenseAccountId: billAccount ? Number(billAccount) : null }]
+      vendorId: Number(v.vendorId), vendorInvoiceNumber: v.vendorInvoiceNumber, billDate: v.billDate, itcEligible: !!v.itcEligible, reverseCharge: !!v.reverseCharge,
+      tdsSection: v.tdsSection || null, tdsRate: v.tdsSection ? Number(v.tdsRate ?? 0) : null,
+      lines: [{ description: v.description, hsnSac: v.hsnSac, quantity: 1, unitPrice: Number(v.unitPrice), gstRate: Number(v.gstRate), expenseAccountId: v.expenseAccountId ? Number(v.expenseAccountId) : null }]
     });
-    setBillNo(''); setBillDesc(''); setBillPrice(''); setBillRcm(false); await load(); setMessage('Draft purchase bill created.');
+    billForm.setFieldsValue({ vendorInvoiceNumber: '', description: '', unitPrice: undefined, reverseCharge: false }); await load(); setMessage('Draft purchase bill created.');
   });
   const bookBill = (id: number) => run(async () => {
     const d = await post(`${base}/purchase-bills/${id}/book`);
@@ -93,11 +124,11 @@ export default function IndiaModule({ companyId, accounts, onLedgerChanged }: { 
   });
   const afterUpload = async (msg: string) => { await load(); setMessage(msg); };
   const suggest = () => run(async () => {
-    const vendor = parties.find(p => String(p.id) === billVendor);
-    const s = await api<Suggestion>(`${base}/ai/suggest-bill-coding`, { method: 'POST', body: JSON.stringify({ description: billDesc, vendorName: vendor?.name }) });
+    const vendor = parties.find(p => String(p.id) === String(billForm.getFieldValue('vendorId') ?? ''));
+    const s = await api<Suggestion>(`${base}/ai/suggest-bill-coding`, { method: 'POST', body: JSON.stringify({ description: billForm.getFieldValue('description'), vendorName: vendor?.name }) });
     setSuggestion(s);
-    if (s.matched && s.expenseAccount) setBillAccount(String(s.expenseAccount.id));
-    if (s.matched && s.tdsSection) { setTdsSection(s.tdsSection); setTdsRate(String(s.indicativeTdsRate ?? '')); }
+    if (s.matched && s.expenseAccount) billForm.setFieldValue('expenseAccountId', String(s.expenseAccount.id));
+    if (s.matched && s.tdsSection) { billForm.setFieldValue('tdsSection', s.tdsSection); billForm.setFieldValue('tdsRate', s.indicativeTdsRate ?? undefined); }
   });
   const loadReports = () => run(async () => {
     const q = `from=${fyStart()}&to=${today()}`;
@@ -108,116 +139,162 @@ export default function IndiaModule({ companyId, accounts, onLedgerChanged }: { 
   const customers = parties.filter(p => p.partyType === 'CUSTOMER'), vendors = parties.filter(p => p.partyType === 'VENDOR');
   const expenseAccounts = accounts.filter(a => a.accountType === 'EXPENSE');
   const stateName = (c: string) => ref?.states.find(s => s.code === c)?.name || c;
-  const stateOptions = <>{ref?.states.map(s => <option key={s.code} value={s.code}>{s.code} - {s.name}</option>)}</>;
-  const docRow = (d: Doc, kind: 'sale' | 'bill') => (
-    <tr key={d.id}>
-      <td className="mono">{kind === 'sale' ? d.invoiceNumber || `Draft #${d.id}` : d.vendorInvoiceNumber}</td>
-      <td>{kind === 'sale' ? d.invoiceDate : d.billDate}</td><td>{kind === 'sale' ? d.customerName : d.vendorName}</td>
-      <td><span className="chip">{d.supplyType === 'INTER_STATE' ? 'IGST' : 'CGST+SGST'}</span>{d.reverseCharge && <> <span className="chip">RCM</span></>}{!!Number(d.tcsAmount) && <> <span className="chip">TCS {money(Number(d.tcsAmount))}</span></>}</td>
-      <td className="right">{money(d.taxableAmount)}</td><td className="right">{money(Number(d.cgstAmount) + Number(d.sgstAmount) + Number(d.igstAmount))}</td>
-      {kind === 'bill' && <td className="right">{money(d.tdsAmount || 0)}</td>}
-      <td className="right">{money(d.totalAmount)}</td>
-      <td>{d.status === 'DRAFT'
-        ? <button className="small" disabled={busy} onClick={() => kind === 'sale' ? issueInvoice(d.id) : bookBill(d.id)}>{kind === 'sale' ? 'Issue' : 'Book'}</button>
-        : <span className="muted">Journal #{d.journalEntryId} {d.journalStatus}</span>}</td>
-    </tr>);
+  const stateOptions = (ref?.states || []).map(s => ({ label: `${s.code} - ${s.name}`, value: s.code }));
+  const rateOptions = (ref?.gstRates || [0, 5, 18]).map(r => ({ label: String(r), value: r }));
+  const partyOptions = (list: Party[]) => list.map(c => ({ label: c.name, value: c.id }));
+
+  const docColumns = (kind: 'sale' | 'bill'): ProColumns<Doc>[] => [
+    { title: kind === 'sale' ? 'Invoice' : 'Vendor invoice', key: 'number', render: (_, d) => <Typography.Text code>{kind === 'sale' ? d.invoiceNumber || `Draft #${d.id}` : d.vendorInvoiceNumber}</Typography.Text> },
+    { title: 'Date', key: 'date', render: (_, d) => kind === 'sale' ? d.invoiceDate : d.billDate },
+    { title: kind === 'sale' ? 'Customer' : 'Vendor', key: 'party', render: (_, d) => kind === 'sale' ? d.customerName : d.vendorName },
+    {
+      title: 'Tax', key: 'tax', render: (_, d) => <Space size={4} wrap>
+        <Tag>{d.supplyType === 'INTER_STATE' ? 'IGST' : 'CGST+SGST'}</Tag>
+        {d.reverseCharge && <Tag>RCM</Tag>}
+        {!!Number(d.tcsAmount) && <Tag>TCS {money(Number(d.tcsAmount))}</Tag>}
+      </Space>
+    },
+    { title: 'Taxable', key: 'taxable', align: 'right', render: (_, d) => money(d.taxableAmount) },
+    { title: 'GST', key: 'gst', align: 'right', render: (_, d) => money(Number(d.cgstAmount) + Number(d.sgstAmount) + Number(d.igstAmount)) },
+    ...(kind === 'bill' ? [{ title: 'TDS', key: 'tds', align: 'right' as const, render: (_: ReactNode, d: Doc) => money(d.tdsAmount || 0) }] : []),
+    { title: 'Total', key: 'total', align: 'right', render: (_, d) => money(d.totalAmount) },
+    {
+      title: 'Action', key: 'action', render: (_, d) => d.status === 'DRAFT'
+        ? <Button size="small" type="primary" disabled={busy} onClick={() => kind === 'sale' ? issueInvoice(d.id) : bookBill(d.id)}>{kind === 'sale' ? 'Issue' : 'Book'}</Button>
+        : <Typography.Text type="secondary">Journal #{d.journalEntryId} {d.journalStatus}</Typography.Text>
+    }
+  ];
+  const partyColumns: ProColumns<Party>[] = [
+    { title: 'Name', dataIndex: 'name' },
+    { title: 'Type', key: 'type', render: (_, p) => <Tag>{p.partyType}</Tag> },
+    { title: 'GSTIN', key: 'gstin', render: (_, p) => p.gstin ? <Typography.Text code>{p.gstin}</Typography.Text> : <Typography.Text code>Unregistered</Typography.Text> },
+    { title: 'State', key: 'state', render: (_, p) => stateName(p.stateCode) },
+    { title: 'Action', key: 'action', render: (_, p) => <Button size="small" icon={<EditOutlined />} disabled={busy} onClick={() => editParty(p)}>Edit</Button> }
+  ];
+  const tableProps = { search: false as const, options: false as const, toolBarRender: false as const, pagination: { pageSize: 10, hideOnSinglePage: true } };
+  const submitBar = (buttons: ReactNode) => ({ render: () => <Space wrap>{buttons}</Space> });
+
+  const statementRows = (rows: Row[], prefix: string, negate = false): StatementRow[] =>
+    rows.map(r => ({ key: `${prefix}-${r.accountId}`, code: r.code, name: r.name, amount: negate ? `(${money(r.amount)})` : money(r.amount) }));
 
   useToastFeed(error, message);
   return <>
-    <div className="eyebrow" style={{ marginTop: 24 }}>INDIA · GST · TDS</div>    <section className="panel below">
-      <div className="panelhead"><div><h2>India GST profile</h2><p>GSTIN is validated with its checksum; the state drives CGST/SGST vs IGST</p></div><span className="count">GST</span></div>
-      <form className="accountform" onSubmit={e => { e.preventDefault(); saveProfile(); }}>
-        <label>GSTIN (blank if unregistered)<input value={gstin} onChange={e => setGstin(e.target.value.toUpperCase())} maxLength={15} placeholder="27AAPFU0939F1ZV" /></label>
-        <label>PAN<input value={pan} onChange={e => setPan(e.target.value.toUpperCase())} maxLength={10} /></label>
-        <label>TAN (for TDS returns)<input value={tan} onChange={e => setTan(e.target.value.toUpperCase())} maxLength={10} placeholder="MUMA12345B" pattern="[A-Z]{4}[0-9]{5}[A-Z]|" /></label>
-        <label>State<select value={stateCode} onChange={e => setStateCode(e.target.value)} required><option value="">Select state</option>{stateOptions}</select></label>
-        <label>Address<input value={addr} onChange={e => setAddr(e.target.value)} maxLength={200} /></label>
-        <label>City<input value={city} onChange={e => setCity(e.target.value)} maxLength={100} /></label>
-        <label>PIN code<input value={pin} onChange={e => setPin(e.target.value)} pattern="[1-9][0-9]{5}" maxLength={6} /></label>
-        <button disabled={busy}>Save profile</button>
-        <button type="button" className="secondary wide" disabled={busy} onClick={seedChart}><Landmark size={15} />Set up Indian chart of accounts</button>
-      </form>
-    </section>
+    <Typography.Text strong type="secondary" style={{ display: 'block', marginBlockStart: 24 }}>INDIA · GST · TDS</Typography.Text>
+    <Panel title="India GST profile" description="GSTIN is validated with its checksum; the state drives CGST/SGST vs IGST" aside={<Tag>GST</Tag>}>
+      <ProForm form={profileForm} layout="vertical" grid rowProps={{ gutter: 16 }} onFinish={async v => { await saveProfile(v); }}
+        submitter={submitBar(<>
+          <Button type="primary" htmlType="submit" disabled={busy}>Save profile</Button>
+          <Button icon={<BankOutlined />} disabled={busy} onClick={seedChart}>Set up Indian chart of accounts</Button>
+        </>)}>
+        <ProFormText name="gstin" label="GSTIN (blank if unregistered)" colProps={col} normalize={upper} placeholder="27AAPFU0939F1ZV" fieldProps={{ maxLength: 15 }} />
+        <ProFormText name="pan" label="PAN" colProps={col} normalize={upper} fieldProps={{ maxLength: 10 }} />
+        <ProFormText name="tan" label="TAN (for TDS returns)" colProps={col} normalize={upper} placeholder="MUMA12345B" fieldProps={{ maxLength: 10 }}
+          rules={[{ pattern: /^[A-Z]{4}[0-9]{5}[A-Z]$/, message: 'Enter a valid TAN' }]} />
+        <ProFormSelect name="stateCode" label="State" colProps={col} placeholder="Select state" options={stateOptions} fieldProps={{ showSearch: true, optionFilterProp: 'label' }}
+          rules={[{ required: true, message: 'Select a state' }]} />
+        <ProFormText name="addressLine" label="Address" colProps={col} fieldProps={{ maxLength: 200 }} />
+        <ProFormText name="city" label="City" colProps={col} fieldProps={{ maxLength: 100 }} />
+        <ProFormText name="pincode" label="PIN code" colProps={col} fieldProps={{ maxLength: 6 }} rules={[pinRule]} />
+      </ProForm>
+    </Panel>
 
-    <section className="panel below">
-      <div className="panelhead"><div><h2><Users size={16} /> Customers and vendors</h2><p>{customers.length} customers · {vendors.length} vendors</p></div></div>
-      <form className="accountform" onSubmit={e => { e.preventDefault(); addParty(); }}>
-        <label>Type<select value={pType} onChange={e => setPType(e.target.value)} disabled={editingId !== null}><option>CUSTOMER</option><option>VENDOR</option></select></label>
-        <label>Name<input value={pName} onChange={e => setPName(e.target.value)} required /></label>
-        <label>GSTIN<input value={pGstin} onChange={e => setPGstin(e.target.value.toUpperCase())} maxLength={15} /></label>
-        <label>State<select value={pState} onChange={e => setPState(e.target.value)} required><option value="">Select state</option>{stateOptions}</select></label>
-        <label>Email<input type="email" value={pEmail} onChange={e => setPEmail(e.target.value)} maxLength={254} /></label>
-        <label>Address<input value={pAddr} onChange={e => setPAddr(e.target.value)} maxLength={200} /></label>
-        <label>City<input value={pCity} onChange={e => setPCity(e.target.value)} maxLength={100} /></label>
-        <label>PIN code<input value={pPin} onChange={e => setPPin(e.target.value)} pattern="[1-9][0-9]{5}" maxLength={6} /></label>
-        <button disabled={busy}>{editingId === null ? <><Plus size={15} />Add party</> : <><Pencil size={15} />Update party</>}</button>
-        {editingId !== null && <button type="button" className="secondary" disabled={busy} onClick={resetPartyForm}>Cancel</button>}
-      </form>
-      <div className="tablewrap"><table><thead><tr><th>Name</th><th>Type</th><th>GSTIN</th><th>State</th><th>Action</th></tr></thead><tbody>
-        {parties.map(p => <tr key={p.id}><td>{p.name}</td><td><span className="chip">{p.partyType}</span></td><td className="mono">{p.gstin || 'Unregistered'}</td><td>{stateName(p.stateCode)}</td><td><button type="button" className="small secondary" disabled={busy} onClick={() => editParty(p)}><Pencil size={13} />Edit</button></td></tr>)}
-        {!parties.length && <tr><td colSpan={5} className="empty">Add a customer or vendor above.</td></tr>}</tbody></table></div>
-    </section>
+    <Panel title={<Space><TeamOutlined />Customers and vendors</Space>} description={`${customers.length} customers · ${vendors.length} vendors`}>
+      <ProForm form={partyForm} layout="vertical" grid rowProps={{ gutter: 16 }} initialValues={{ partyType: 'CUSTOMER' }} onFinish={async v => { await addParty(v); }}
+        submitter={submitBar(<>
+          <Button type="primary" htmlType="submit" disabled={busy} icon={editingId === null ? <PlusOutlined /> : <EditOutlined />}>{editingId === null ? 'Add party' : 'Update party'}</Button>
+          {editingId !== null && <Button disabled={busy} onClick={resetPartyForm}>Cancel</Button>}
+        </>)}>
+        <ProFormSelect name="partyType" label="Type" colProps={col} allowClear={false} disabled={editingId !== null} options={['CUSTOMER', 'VENDOR']} />
+        <ProFormText name="name" label="Name" colProps={col} rules={[{ required: true, message: 'Enter a name' }]} />
+        <ProFormText name="gstin" label="GSTIN" colProps={col} normalize={upper} fieldProps={{ maxLength: 15 }} />
+        <ProFormSelect name="stateCode" label="State" colProps={col} placeholder="Select state" options={stateOptions} fieldProps={{ showSearch: true, optionFilterProp: 'label' }}
+          rules={[{ required: true, message: 'Select a state' }]} />
+        <ProFormText name="email" label="Email" colProps={col} fieldProps={{ maxLength: 254 }} rules={[{ type: 'email', message: 'Enter a valid email' }]} />
+        <ProFormText name="addressLine" label="Address" colProps={col} fieldProps={{ maxLength: 200 }} />
+        <ProFormText name="city" label="City" colProps={col} fieldProps={{ maxLength: 100 }} />
+        <ProFormText name="pincode" label="PIN code" colProps={col} fieldProps={{ maxLength: 6 }} rules={[pinRule]} />
+      </ProForm>
+      <ProTable<Party> {...tableProps} rowKey="id" columns={partyColumns} dataSource={parties} />
+    </Panel>
 
-    <section className="panel below">
-      <div className="panelhead"><div><h2><FileText size={16} /> GST sales invoices</h2><p>Issuing assigns a gapless number and creates a draft journal for maker-checker approval</p></div><span className="count">{invoices.length}</span></div>
+    <Panel title={<Space><FileTextOutlined />GST sales invoices</Space>} description="Issuing assigns a gapless number and creates a draft journal for maker-checker approval" aside={<Tag>{invoices.length}</Tag>}>
       <InvoiceUpload companyId={companyId} kind="sale" parties={customers} busy={busy} run={run} onCreated={afterUpload} />
-      <form className="accountform" onSubmit={e => { e.preventDefault(); createInvoice(); }}>
-        <label>Customer<select value={invCustomer} onChange={e => setInvCustomer(e.target.value)} required><option value="">Select</option>{customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-        <label>Date<input type="date" value={invDate} onChange={e => setInvDate(e.target.value)} required /></label>
-        <label>Description<input value={invDesc} onChange={e => setInvDesc(e.target.value)} required /></label>
-        <label>HSN/SAC<input value={invHsn} onChange={e => setInvHsn(e.target.value)} pattern="\d{4}|\d{6}|\d{8}" required /></label>
-        <label>Qty<input type="number" min="0.0001" step="any" value={invQty} onChange={e => setInvQty(e.target.value)} required /></label>
-        <label>Unit price<input type="number" min="0.01" step="any" value={invPrice} onChange={e => setInvPrice(e.target.value)} required /></label>
-        <label>GST %<select value={invRate} onChange={e => setInvRate(e.target.value)}>{(ref?.gstRates || [0, 5, 18]).map(r => <option key={r}>{r}</option>)}</select></label>
-        <label>TCS (206C)<select value={tcsSection} onChange={e => { setTcsSection(e.target.value); setTcsRate(String(ref?.tcsSections?.find(t => t.section === e.target.value)?.indicativeRate ?? '')); }}><option value="">None</option>{ref?.tcsSections?.map(t => <option key={t.section} value={t.section}>{t.description}</option>)}</select></label>
-        <label>TCS % (verify)<input type="number" min="0.001" max="20" step="0.001" value={tcsRate} onChange={e => setTcsRate(e.target.value)} disabled={!tcsSection} /></label>
-        <button disabled={busy || !customers.length}><Plus size={15} />Create draft invoice</button>
-      </form>
-      <div className="tablewrap"><table><thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Tax</th><th className="right">Taxable</th><th className="right">GST</th><th className="right">Total</th><th>Action</th></tr></thead><tbody>
-        {invoices.map(d => docRow(d, 'sale'))}{!invoices.length && <tr><td colSpan={8} className="empty">No invoices yet.</td></tr>}</tbody></table></div>
-    </section>
+      <ProForm form={invoiceForm} layout="vertical" grid rowProps={{ gutter: 16 }} onFinish={async v => { await createInvoice(v); }}
+        initialValues={{ invoiceDate: dayjs(today()), hsnSac: '998314', quantity: 1, gstRate: 18, tcsSection: '' }}
+        submitter={submitBar(<Button type="primary" htmlType="submit" icon={<PlusOutlined />} disabled={busy || !customers.length}>Create draft invoice</Button>)}>
+        <ProFormSelect name="customerId" label="Customer" colProps={col} placeholder="Select" options={partyOptions(customers)} rules={[{ required: true, message: 'Select a customer' }]} fieldProps={{ showSearch: true, optionFilterProp: 'label' }} />
+        <ProFormDatePicker name="invoiceDate" label="Date" colProps={col} rules={[{ required: true, message: 'Select a date' }]} />
+        <ProFormText name="description" label="Description" colProps={col} rules={[{ required: true, message: 'Enter a description' }]} />
+        <ProFormText name="hsnSac" label="HSN/SAC" colProps={col} rules={[{ required: true, message: 'Enter HSN/SAC' }, hsnRule]} />
+        <ProFormDigit name="quantity" label="Qty" colProps={col} min={0.0001} fieldProps={{ step: 1, precision: undefined }} rules={[{ required: true, message: 'Enter a quantity' }]} />
+        <ProFormDigit name="unitPrice" label="Unit price" colProps={col} min={0.01} fieldProps={{ step: 1, precision: undefined }} rules={[{ required: true, message: 'Enter a unit price' }]} />
+        <ProFormSelect name="gstRate" label="GST %" colProps={col} allowClear={false} options={rateOptions} />
+        <ProFormSelect name="tcsSection" label="TCS (206C)" colProps={col} allowClear={false}
+          options={[{ label: 'None', value: '' }, ...(ref?.tcsSections || []).map(t => ({ label: t.description, value: t.section }))]}
+          fieldProps={{ onChange: (v: string) => invoiceForm.setFieldValue('tcsRate', ref?.tcsSections?.find(t => t.section === v)?.indicativeRate) }} />
+        <ProFormDigit name="tcsRate" label="TCS % (verify)" colProps={col} min={0.001} max={20} fieldProps={{ step: 0.001, precision: undefined, disabled: !tcsSection }} />
+      </ProForm>
+      <ProTable<Doc> {...tableProps} rowKey="id" columns={docColumns('sale')} dataSource={invoices} />
+    </Panel>
 
-    <section className="panel below">
-      <div className="panelhead"><div><h2><Receipt size={16} /> Purchase bills (ITC and TDS)</h2><p>Duplicate vendor invoice numbers are rejected</p></div><span className="count">{bills.length}</span></div>
+    <Panel title={<Space><AccountBookOutlined />Purchase bills (ITC and TDS)</Space>} description="Duplicate vendor invoice numbers are rejected" aside={<Tag>{bills.length}</Tag>}>
       <InvoiceUpload companyId={companyId} kind="bill" parties={vendors} busy={busy} run={run} onCreated={afterUpload} />
-      <form className="accountform" onSubmit={e => { e.preventDefault(); createBill(); }}>
-        <label>Vendor<select value={billVendor} onChange={e => setBillVendor(e.target.value)} required><option value="">Select</option>{vendors.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-        <label>Vendor invoice no.<input value={billNo} onChange={e => setBillNo(e.target.value)} required /></label>
-        <label>Date<input type="date" value={billDate} onChange={e => setBillDate(e.target.value)} required /></label>
-        <label>Description<input value={billDesc} onChange={e => setBillDesc(e.target.value)} required /></label>
-        <label>HSN/SAC<input value={billHsn} onChange={e => setBillHsn(e.target.value)} pattern="\d{4}|\d{6}|\d{8}" required /></label>
-        <label>Amount before GST<input type="number" min="0.01" step="any" value={billPrice} onChange={e => setBillPrice(e.target.value)} required /></label>
-        <label>GST %<select value={billRate} onChange={e => setBillRate(e.target.value)}>{(ref?.gstRates || [0, 5, 18]).map(r => <option key={r}>{r}</option>)}</select></label>
-        <label>Expense account<select value={billAccount} onChange={e => setBillAccount(e.target.value)}><option value="">Default purchases</option>{expenseAccounts.map(a => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}</select></label>
-        <label>TDS section<select value={tdsSection} onChange={e => { setTdsSection(e.target.value); setTdsRate(String(ref?.tdsSections.find(t => t.section === e.target.value)?.indicativeRate ?? '')); }}><option value="">None</option>{ref?.tdsSections.map(t => <option key={t.section} value={t.section}>{t.section} — {t.description}</option>)}</select></label>
-        <label>TDS % (verify)<input type="number" min="0.01" max="30" step="0.01" value={tdsRate} onChange={e => setTdsRate(e.target.value)} disabled={!tdsSection} /></label>
-        <label><span>Claim ITC</span><input type="checkbox" checked={billItc} onChange={e => setBillItc(e.target.checked)} /></label>
-        <label title="Tick when the supplier's invoice carries no GST and you pay the tax yourself (for example an unregistered advocate). Pick the GST % that applies."><span>Reverse charge</span><input type="checkbox" checked={billRcm} onChange={e => setBillRcm(e.target.checked)} /></label>
-        <button disabled={busy || !vendors.length}><Plus size={15} />Create draft bill</button>
-        <button type="button" className="secondary" disabled={busy || !billDesc} onClick={suggest}><Sparkles size={15} />Suggest coding</button>
-      </form>
-      {suggestion && <p className="hint">{suggestion.reason}{suggestion.matched && suggestion.caveat ? ` ${suggestion.caveat}` : ''} Review before saving.</p>}
-      <div className="tablewrap"><table><thead><tr><th>Vendor invoice</th><th>Date</th><th>Vendor</th><th>Tax</th><th className="right">Taxable</th><th className="right">GST</th><th className="right">TDS</th><th className="right">Total</th><th>Action</th></tr></thead><tbody>
-        {bills.map(d => docRow(d, 'bill'))}{!bills.length && <tr><td colSpan={9} className="empty">No bills yet.</td></tr>}</tbody></table></div>
-    </section>
+      <ProForm form={billForm} layout="vertical" grid rowProps={{ gutter: 16 }} onFinish={async v => { await createBill(v); }}
+        initialValues={{ billDate: dayjs(today()), hsnSac: '998311', gstRate: 18, expenseAccountId: '', tdsSection: '', itcEligible: true, reverseCharge: false }}
+        submitter={submitBar(<>
+          <Button type="primary" htmlType="submit" icon={<PlusOutlined />} disabled={busy || !vendors.length}>Create draft bill</Button>
+          <Button icon={<BulbOutlined />} disabled={busy || !billDesc} onClick={suggest}>Suggest coding</Button>
+        </>)}>
+        <ProFormSelect name="vendorId" label="Vendor" colProps={col} placeholder="Select" options={partyOptions(vendors)} rules={[{ required: true, message: 'Select a vendor' }]} fieldProps={{ showSearch: true, optionFilterProp: 'label' }} />
+        <ProFormText name="vendorInvoiceNumber" label="Vendor invoice no." colProps={col} rules={[{ required: true, message: 'Enter the vendor invoice number' }]} />
+        <ProFormDatePicker name="billDate" label="Date" colProps={col} rules={[{ required: true, message: 'Select a date' }]} />
+        <ProFormText name="description" label="Description" colProps={col} rules={[{ required: true, message: 'Enter a description' }]} />
+        <ProFormText name="hsnSac" label="HSN/SAC" colProps={col} rules={[{ required: true, message: 'Enter HSN/SAC' }, hsnRule]} />
+        <ProFormDigit name="unitPrice" label="Amount before GST" colProps={col} min={0.01} fieldProps={{ step: 1, precision: undefined }} rules={[{ required: true, message: 'Enter an amount' }]} />
+        <ProFormSelect name="gstRate" label="GST %" colProps={col} allowClear={false} options={rateOptions} />
+        <ProFormSelect name="expenseAccountId" label="Expense account" colProps={col} allowClear={false} fieldProps={{ showSearch: true, optionFilterProp: 'label' }}
+          options={[{ label: 'Default purchases', value: '' }, ...expenseAccounts.map(a => ({ label: `${a.code} — ${a.name}`, value: String(a.id) }))]} />
+        <ProFormSelect name="tdsSection" label="TDS section" colProps={col} allowClear={false}
+          options={[{ label: 'None', value: '' }, ...(ref?.tdsSections || []).map(t => ({ label: `${t.section} — ${t.description}`, value: t.section }))]}
+          fieldProps={{ onChange: (v: string) => billForm.setFieldValue('tdsRate', ref?.tdsSections.find(t => t.section === v)?.indicativeRate) }} />
+        <ProFormDigit name="tdsRate" label="TDS % (verify)" colProps={col} min={0.01} max={30} fieldProps={{ step: 0.01, precision: undefined, disabled: !tdsSection }} />
+        <ProFormSwitch name="itcEligible" label="Claim ITC" colProps={col} />
+        <ProFormSwitch name="reverseCharge" label="Reverse charge" colProps={col}
+          tooltip="Tick when the supplier's invoice carries no GST and you pay the tax yourself (for example an unregistered advocate). Pick the GST % that applies." />
+      </ProForm>
+      {suggestion && <Alert kind="info">{suggestion.reason}{suggestion.matched && suggestion.caveat ? ` ${suggestion.caveat}` : ''} Review before saving.</Alert>}
+      <ProTable<Doc> {...tableProps} rowKey="id" columns={docColumns('bill')} dataSource={bills} />
+    </Panel>
 
-    <section className="panel below">
-      <div className="panelhead"><div><h2>GST summary and financial statements</h2><p>Posted journals only · current financial year to date</p></div><button disabled={busy} onClick={loadReports}>Load reports</button></div>
-      {gst && <div className="tablewrap"><table><thead><tr><th>GST (indicative)</th><th className="right">Taxable value</th><th className="right">CGST</th><th className="right">SGST</th><th className="right">IGST</th></tr></thead><tbody>
-        <tr><td>Outward supplies</td><td className="right">{money(gst.outwardSupplies.taxableValue)}</td><td className="right">{money(gst.outwardSupplies.cgst)}</td><td className="right">{money(gst.outwardSupplies.sgst)}</td><td className="right">{money(gst.outwardSupplies.igst)}</td></tr>
-        <tr><td>Eligible ITC</td><td className="right">{money(gst.eligibleItc.taxableValue)}</td><td className="right">{money(gst.eligibleItc.cgst)}</td><td className="right">{money(gst.eligibleItc.sgst)}</td><td className="right">{money(gst.eligibleItc.igst)}</td></tr>
-        <tr><td><strong>Net by head</strong></td><td /><td className="right">{money(gst.netByHead.cgst)}</td><td className="right">{money(gst.netByHead.sgst)}</td><td className="right">{money(gst.netByHead.igst)}</td></tr></tbody></table><p className="hint">{gst.note}</p></div>}
-      {pnl && <div className="tablewrap"><table><thead><tr><th colSpan={2}>Profit and loss</th><th className="right">Amount</th></tr></thead><tbody>
-        {pnl.income.map(r => <tr key={r.accountId}><td className="mono">{r.code}</td><td>{r.name}</td><td className="right">{money(r.amount)}</td></tr>)}
-        {pnl.expenses.map(r => <tr key={r.accountId}><td className="mono">{r.code}</td><td>{r.name}</td><td className="right">({money(r.amount)})</td></tr>)}</tbody>
-        <tfoot><tr><th colSpan={2}>Net profit</th><th className="right">{money(pnl.netProfit)}</th></tr></tfoot></table></div>}
-      {sheet && <div className="tablewrap"><table><thead><tr><th colSpan={2}>Balance sheet</th><th className="right">Amount</th></tr></thead><tbody>
-        {sheet.assets.map(r => <tr key={r.accountId}><td className="mono">{r.code}</td><td>{r.name}</td><td className="right">{money(r.amount)}</td></tr>)}
-        <tr><th colSpan={2}>Total assets</th><th className="right">{money(sheet.totalAssets)}</th></tr>
-        {sheet.liabilities.map(r => <tr key={r.accountId}><td className="mono">{r.code}</td><td>{r.name}</td><td className="right">{money(r.amount)}</td></tr>)}
-        {sheet.equity.map(r => <tr key={r.accountId}><td className="mono">{r.code}</td><td>{r.name}</td><td className="right">{money(r.amount)}</td></tr>)}
-        <tr><td /><td>Accumulated profit (no year-end close yet)</td><td className="right">{money(sheet.accumulatedProfit)}</td></tr></tbody>
-        <tfoot><tr><th colSpan={2}>Liabilities and equity {sheet.balanced ? '' : '(OUT OF BALANCE)'}</th><th className="right">{money(Number(sheet.totalLiabilities) + Number(sheet.totalEquity))}</th></tr></tfoot></table></div>}
-    </section>
+    <Panel title="GST summary and financial statements" description="Posted journals only · current financial year to date"
+      aside={<Button type="primary" disabled={busy} onClick={loadReports}>Load reports</Button>}>
+      {gst && <>
+        <Table<{ key: string; label: ReactNode; h?: Heads | { cgst: number; sgst: number; igst: number } }> style={{ marginBlockEnd: 8 }} size="small" bordered pagination={false} rowKey="key"
+          dataSource={[
+            { key: 'out', label: 'Outward supplies', h: gst.outwardSupplies },
+            { key: 'itc', label: 'Eligible ITC', h: gst.eligibleItc },
+            { key: 'net', label: <Typography.Text strong>Net by head</Typography.Text>, h: gst.netByHead }
+          ]}
+          columns={[
+            { title: 'GST (indicative)', dataIndex: 'label' },
+            { title: 'Taxable value', key: 'tv', align: 'right', render: (_, r) => r.h && 'taxableValue' in r.h ? money(r.h.taxableValue) : null },
+            { title: 'CGST', key: 'cgst', align: 'right', render: (_, r) => r.h ? money(r.h.cgst) : null },
+            { title: 'SGST', key: 'sgst', align: 'right', render: (_, r) => r.h ? money(r.h.sgst) : null },
+            { title: 'IGST', key: 'igst', align: 'right', render: (_, r) => r.h ? money(r.h.igst) : null }
+          ]} />
+        <Typography.Paragraph type="secondary">{gst.note}</Typography.Paragraph>
+      </>}
+      {pnl && <StatementTable title="Profit and loss" rows={[...statementRows(pnl.income, 'i'), ...statementRows(pnl.expenses, 'e', true)]}
+        footer={{ label: 'Net profit', amount: money(pnl.netProfit) }} />}
+      {sheet && <StatementTable title="Balance sheet"
+        rows={[
+          ...statementRows(sheet.assets, 'a'),
+          { key: 'ta', name: 'Total assets', amount: money(sheet.totalAssets), strong: true },
+          ...statementRows(sheet.liabilities, 'l'),
+          ...statementRows(sheet.equity, 'q'),
+          { key: 'ap', name: 'Accumulated profit (no year-end close yet)', amount: money(sheet.accumulatedProfit) }
+        ]}
+        footer={{ label: `Liabilities and equity ${sheet.balanced ? '' : '(OUT OF BALANCE)'}`, amount: money(Number(sheet.totalLiabilities) + Number(sheet.totalEquity)) }} />}
+    </Panel>
   </>;
 }

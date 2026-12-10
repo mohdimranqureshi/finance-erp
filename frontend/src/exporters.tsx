@@ -1,4 +1,5 @@
-import { Download, Printer } from 'lucide-react';
+import { Button, Space } from 'antd';
+import { DownloadOutlined, PrinterOutlined } from '@ant-design/icons';
 
 export type Column<T> = { header: string; value: (row: T) => string | number | null | undefined };
 
@@ -39,11 +40,9 @@ export function printSection(id: string) {
 export function ExportBar<T>({ filename, columns, rows, printId }: {
   filename: string; columns: Column<T>[]; rows: T[]; printId: string;
 }) {
-  return <span className="inline exportbar">
-    <button type="button" className="small secondary" disabled={!rows.length}
-      onClick={() => downloadCsv(filename, columns, rows)}><Download size={13} />CSV</button>
-    <button type="button" className="small secondary" onClick={() => printSection(printId)}>
-      <Printer size={13} />PDF
-    </button>
-  </span>;
+  return <Space size="small">
+    <Button size="small" icon={<DownloadOutlined />} disabled={!rows.length}
+      onClick={() => downloadCsv(filename, columns, rows)}>CSV</Button>
+    <Button size="small" icon={<PrinterOutlined />} onClick={() => printSection(printId)}>PDF</Button>
+  </Space>;
 }

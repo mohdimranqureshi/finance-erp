@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { Download, FileUp } from 'lucide-react';
+import dayjs from 'dayjs';
+import { Alert, Button, Col, DatePicker, Empty, Form, Popconfirm, Row, Select, Space, Table, Tag, Typography, Upload } from 'antd';
+import { DownloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { apiDownload, apiUpload } from '../api';
-import { Panel, Stat, Table } from '../ui';
+import { Panel, Stat } from '../ui';
 import type { Shell } from '../types';
 
 type LedgerPlan = {
@@ -56,7 +58,6 @@ export default function TallyView({ companyId, shell }: { companyId: number | ''
   };
 
   const runImport = () => file && shell.run(async () => {
-    if (!window.confirm('Create the accounts and parties listed and one draft journal per voucher? Journals still need approval before they reach the ledger.')) return;
     const res = await apiUpload<Result>(`${base}/import`, form(file));
     setResult(res);
     shell.notify(`Imported ${res.journalsCreated} draft journals, ${res.accountsCreated} accounts and ${res.partiesCreated} parties.`);
@@ -68,77 +69,107 @@ export default function TallyView({ companyId, shell }: { companyId: number | ''
     await apiDownload(`${base}/export?from=${from}&to=${to}`, `finora-vouchers-${from}-to-${to}.xml`);
   });
 
-  if (companyId === '') return <p className="empty">Select or create a company first.</p>;
+  if (companyId === '') return <Empty description="Select or create a company first." />;
   const unmapped = preview?.ledgers.filter(l => l.action === 'UNMAPPED') ?? [];
+  const dateItem = {
+    getValueProps: (v?: string) => ({ value: v ? dayjs(v) : null }),
+    normalize: (v?: dayjs.Dayjs | null) => (v ? v.format('YYYY-MM-DD') : ''),
+  };
 
   return <>
     <Panel title="Import from Tally" description="Upload a TallyPrime Day Book or vouchers export (XML). You can review exactly what will be created before anything is written. Imported vouchers become draft journals that need normal approval; opening balances are reported but never posted."
-      aside={<span className="count">XML · up to 10 MB</span>}>
-      <label className="secondary" style={{ cursor: 'pointer' }}>
-        <FileUp size={15} /> Choose Tally XML file
-        <input type="file" accept=".xml,text/xml,application/xml" hidden disabled={shell.busy}
-          onChange={e => { pick(e.target.files?.[0]); e.target.value = ''; }} />
-      </label>
-      {file && <span className="muted"> {file.name}</span>}
+      aside={<Tag>XML · up to 10 MB</Tag>}>
+      <Space>
+        <Upload accept=".xml,text/xml,application/xml" showUploadList={false} disabled={shell.busy}
+          beforeUpload={f => { pick(f); return false; }}>
+          <Button icon={<UploadOutlined />} disabled={shell.busy}>Choose Tally XML file</Button>
+        </Upload>
+        {file && <Typography.Text type="secondary">{file.name}</Typography.Text>}
+      </Space>
     </Panel>
 
     {preview && <>
-      <section className="stats">
-        <Stat label="Vouchers" value={preview.summary.vouchers} note={`${preview.vouchers.from ?? '—'} to ${preview.vouchers.to ?? '—'}`} />
-        <Stat label="Will import" value={preview.summary.importable} note={`${preview.summary.alreadyImported} already imported`} />
-        <Stat label="Skipped / failed" value={`${preview.summary.skipped} / ${preview.summary.failed}`} note="See problems below" />
-        <Stat label="New parties" value={preview.summary.partiesToCreate} note={`${preview.summary.ledgers} ledgers in file`} />
-      </section>
+      <Row gutter={[16, 16]} style={{ marginBlockStart: 16 }}>
+        <Col xs={24} sm={12} lg={6}><Stat label="Vouchers" value={preview.summary.vouchers} note={`${preview.vouchers.from ?? '—'} to ${preview.vouchers.to ?? '—'}`} /></Col>
+        <Col xs={24} sm={12} lg={6}><Stat label="Will import" value={preview.summary.importable} note={`${preview.summary.alreadyImported} already imported`} /></Col>
+        <Col xs={24} sm={12} lg={6}><Stat label="Skipped / failed" value={`${preview.summary.skipped} / ${preview.summary.failed}`} note="See problems below" /></Col>
+        <Col xs={24} sm={12} lg={6}><Stat label="New parties" value={preview.summary.partiesToCreate} note={`${preview.summary.ledgers} ledgers in file`} /></Col>
+      </Row>
 
-      {preview.problemCount > 0 && <div className="alert error" role="alert">
-        <strong>{preview.problemCount} problem{preview.problemCount === 1 ? '' : 's'} found</strong>
-        <ul>{preview.problems.slice(0, 15).map((p, i) => <li key={i}>{p.message}</li>)}</ul>
-        {preview.problemCount > 15 && <small>Showing the first 15.</small>}
-      </div>}
+      {preview.problemCount > 0 && <Alert type="error" showIcon style={{ marginBlockStart: 16 }}
+        message={<strong>{preview.problemCount} problem{preview.problemCount === 1 ? '' : 's'} found</strong>}
+        description={<>
+          <ul>{preview.problems.slice(0, 15).map((p, i) => <li key={i}>{p.message}</li>)}</ul>
+          {preview.problemCount > 15 && <Typography.Text type="secondary">Showing the first 15.</Typography.Text>}
+        </>} />}
 
       {unmapped.length > 0 && <Panel title="Ledgers that need a decision" description="Tally groups such as Suspense or custom top-level groups cannot be mapped automatically. Choose what each should become, then preview again.">
-        <Table columns={3} isEmpty={false} empty="" head={<tr><th>Ledger</th><th>Tally group</th><th>Treat as</th></tr>}>
-          {unmapped.map(l => <tr key={l.ledgerName}><td>{l.ledgerName}</td><td>{l.tallyGroup || '—'}</td>
-            <td><select aria-label={`Treat ${l.ledgerName} as`} value={overrides[l.ledgerName] ?? ''} onChange={e => setOverrides({ ...overrides, [l.ledgerName]: e.target.value })}>
-              {CHOICES.map(c => <option key={c} value={c}>{c || 'Not mapped'}</option>)}</select></td></tr>)}
-        </Table>
-        <button className="small" disabled={shell.busy} onClick={() => runPreview()}>Preview again</button>
+        <Table<LedgerPlan> size="small" rowKey="ledgerName" dataSource={unmapped} pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          columns={[
+            { title: 'Ledger', dataIndex: 'ledgerName' },
+            { title: 'Tally group', dataIndex: 'tallyGroup', render: (v?: string | null) => v || '—' },
+            { title: 'Treat as', render: (_: unknown, l: LedgerPlan) => <Select aria-label={`Treat ${l.ledgerName} as`}
+              value={overrides[l.ledgerName] ?? ''} style={{ minWidth: 160 }}
+              onChange={v => setOverrides({ ...overrides, [l.ledgerName]: v })}
+              options={CHOICES.map(c => ({ value: c, label: c || 'Not mapped' }))} /> },
+          ]} />
+        <Button type="primary" size="small" style={{ marginBlockStart: 12 }} disabled={shell.busy} onClick={() => runPreview()}>Preview again</Button>
       </Panel>}
 
-      <Panel title="How ledgers will be mapped" aside={<span className="count">{preview.ledgers.length} ledgers</span>}>
-        <Table columns={5} isEmpty={!preview.ledgers.length} empty="No ledgers in this file."
-          head={<tr><th>Tally ledger</th><th>Tally group</th><th>Becomes</th><th className="right">Vouchers</th><th>Notes</th></tr>}>
-          {preview.ledgers.map(l => <tr key={l.ledgerName}>
-            <td>{l.ledgerName}</td><td><small>{l.primaryGroup || l.tallyGroup || '—'}</small></td>
-            <td><span className={l.action === 'UNMAPPED' ? 'draft' : 'chip'}>{ACTION_LABEL[l.action] ?? l.action}</span>{' '}
-              <small>{l.accountCode ? `${l.accountCode} ${l.accountName ?? ''}` : l.partyName ?? ''}</small></td>
-            <td className="right">{l.voucherCount}</td>
-            <td><small>{[l.reason, ...(l.warnings ?? [])].filter(Boolean).join(' · ') || '—'}</small></td>
-          </tr>)}
-        </Table>
+      <Panel title="How ledgers will be mapped" aside={<Tag>{preview.ledgers.length} ledgers</Tag>}>
+        <Table<LedgerPlan> size="small" rowKey="ledgerName" dataSource={preview.ledgers} pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          locale={{ emptyText: 'No ledgers in this file.' }}
+          columns={[
+            { title: 'Tally ledger', dataIndex: 'ledgerName' },
+            { title: 'Tally group', render: (_: unknown, l: LedgerPlan) => l.primaryGroup || l.tallyGroup || '—' },
+            { title: 'Becomes', render: (_: unknown, l: LedgerPlan) => <Space size={4} wrap>
+              <Tag color={l.action === 'UNMAPPED' ? 'red' : undefined}>{ACTION_LABEL[l.action] ?? l.action}</Tag>
+              <span>{l.accountCode ? `${l.accountCode} ${l.accountName ?? ''}` : l.partyName ?? ''}</span>
+            </Space> },
+            { title: 'Vouchers', dataIndex: 'voucherCount', align: 'right' },
+            { title: 'Notes', render: (_: unknown, l: LedgerPlan) => [l.reason, ...(l.warnings ?? [])].filter(Boolean).join(' · ') || '—' },
+          ]} />
       </Panel>
 
       <Panel title="Vouchers by type">
-        <Table columns={5} isEmpty={!preview.vouchers.byType.length} empty="No vouchers."
-          head={<tr><th>Type</th><th className="right">Total</th><th className="right">Will import</th><th className="right">Skipped</th><th className="right">Failed</th></tr>}>
-          {preview.vouchers.byType.map(t => <tr key={t.voucherType}><td>{t.voucherType}</td><td className="right">{t.count}</td>
-            <td className="right">{t.importable}</td><td className="right">{t.skipped}</td><td className="right">{t.failed}</td></tr>)}
-        </Table>
-        <p className="hint">{preview.openingBalances.note}</p>
-        <button disabled={shell.busy || preview.summary.importable === 0} onClick={runImport}>Import {preview.summary.importable} vouchers as drafts</button>
+        <Table<Preview['vouchers']['byType'][number]> size="small" rowKey="voucherType" dataSource={preview.vouchers.byType}
+          pagination={{ pageSize: 10, hideOnSinglePage: true }} locale={{ emptyText: 'No vouchers.' }}
+          columns={[
+            { title: 'Type', dataIndex: 'voucherType' },
+            { title: 'Total', dataIndex: 'count', align: 'right' },
+            { title: 'Will import', dataIndex: 'importable', align: 'right' },
+            { title: 'Skipped', dataIndex: 'skipped', align: 'right' },
+            { title: 'Failed', dataIndex: 'failed', align: 'right' },
+          ]} />
+        <Typography.Paragraph type="secondary" style={{ marginBlockStart: 12 }}>{preview.openingBalances.note}</Typography.Paragraph>
+        <Popconfirm title="Create the accounts and parties listed and one draft journal per voucher? Journals still need approval before they reach the ledger."
+          onConfirm={runImport} disabled={shell.busy || preview.summary.importable === 0}>
+          <Button type="primary" disabled={shell.busy || preview.summary.importable === 0}>
+            Import {preview.summary.importable} vouchers as drafts</Button>
+        </Popconfirm>
       </Panel>
     </>}
 
-    {result && <div className="alert success" role="status">
-      <strong>Import finished.</strong> {result.journalsCreated} draft journals, {result.accountsCreated} accounts and {result.partiesCreated} parties created; {result.skipped} skipped, {result.failed} failed. {result.note}
-    </div>}
+    {result && <Alert type="success" showIcon style={{ marginBlockStart: 16 }}
+      message={<><strong>Import finished.</strong> {result.journalsCreated} draft journals, {result.accountsCreated} accounts and {result.partiesCreated} parties created; {result.skipped} skipped, {result.failed} failed. {result.note}</>} />}
 
     <Panel title="Export to Tally" description="Posted journals for a period as a Tally Import Data XML (ledger masters plus Journal vouchers). In Tally, use Import Data and choose Vouchers.">
-      <form className="accountform" onSubmit={e => { e.preventDefault(); exportXml(); }}>
-        <label>From<input type="date" value={from} onChange={e => setFrom(e.target.value)} required /></label>
-        <label>To<input type="date" value={to} onChange={e => setTo(e.target.value)} required /></label>
-        <button disabled={shell.busy}><Download size={15} />Download XML</button>
-      </form>
+      <Form layout="inline" initialValues={{ from, to }}
+        onValuesChange={(c: { from?: string; to?: string }) => {
+          if (c.from !== undefined) setFrom(c.from);
+          if (c.to !== undefined) setTo(c.to);
+        }}
+        onFinish={() => { exportXml(); }}>
+        <Form.Item label="From" name="from" rules={[{ required: true }]} {...dateItem}>
+          <DatePicker allowClear={false} />
+        </Form.Item>
+        <Form.Item label="To" name="to" rules={[{ required: true }]} {...dateItem}>
+          <DatePicker allowClear={false} />
+        </Form.Item>
+        <Form.Item>
+          <Button type="primary" htmlType="submit" icon={<DownloadOutlined />} disabled={shell.busy}>Download XML</Button>
+        </Form.Item>
+      </Form>
     </Panel>
   </>;
 }

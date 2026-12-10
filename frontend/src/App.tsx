@@ -1,9 +1,12 @@
 import {useCallback,useEffect,useState} from 'react';
 import {api,ensureCsrfToken,login,logout,MfaRequiredError,setUnauthorizedHandler} from './api';
 import type {SessionUser} from './api';
+import {App as AntApp,Button,ConfigProvider,Dropdown,Empty,Space,Switch,theme as antTheme} from 'antd';
+import enUS from 'antd/locale/en_US';
+import {PageContainer,ProConfigProvider,ProLayout,DefaultFooter,enUSIntl} from '@ant-design/pro-components';
+import {AccountBookOutlined,BankOutlined,BarChartOutlined,CalculatorOutlined,ContactsOutlined,DashboardOutlined,FileProtectOutlined,FileTextOutlined,LogoutOutlined,ReloadOutlined,RobotOutlined,SafetyCertificateOutlined,SwapOutlined,TeamOutlined,ToolOutlined,UserOutlined} from '@ant-design/icons';
+import type {ReactNode} from 'react';
 import {useToastFeed} from './toast';
-import Sidebar from './components/Sidebar';
-import TopBar from './components/TopBar';
 import CompanyStrip from './components/CompanyStrip';
 import AiDock from './components/AiDock';
 import SignInView from './views/SignInView';
@@ -23,7 +26,31 @@ import AiWorkspace from './AiWorkspace';
 import type {Account,Company,Journal,Shell,TrialRow,View} from './types';
 const IDLE_MS=15*60*1000;
 const PAGES:Record<View,{title:string;subtitle:string}>={overview:{title:'Overview',subtitle:'Accounting you can inspect, verify, and trust.'},clients:{title:'Clients',subtitle:'Every client you work for: close status and the approvals waiting on you.'},gstr2b:{title:'GSTR-2B ITC',subtitle:'Reconcile your purchases with GSTR-2B and see input tax credit at risk.'},tally:{title:'Tally import and export',subtitle:'Bring a TallyPrime day book in as draft journals, or send posted journals back.'},returns:{title:'GSTR-3B and TDS',subtitle:'Review the monthly GST return and record TDS deposits for the quarterly return.'},opening:{title:'Opening balances',subtitle:'Carry your balances forward from the day you start.'},assets:{title:'Fixed assets',subtitle:'Register assets, charge depreciation and record disposals as draft journals.'},company:{title:'Company & accounts',subtitle:'Manage your team and chart of accounts.'},users:{title:'Users',subtitle:'Application accounts and administrator access.'},security:{title:'Security',subtitle:'Two-factor authentication for your account.'},journals:{title:'Journals & ledger',subtitle:'Create, approve and post journals, and check the trial balance.'},reports:{title:'Reports',subtitle:'Run the ledger, profit and loss, and trial balance for any period you choose.'},ai:{title:'AI assistant',subtitle:'Ask questions, draft entries and review the close. AI proposes, people approve.'}};
-export default function App(){
+const MENU:{id:View;label:string;icon:ReactNode;adminOnly?:boolean}[]=[
+ {id:'overview',label:'Overview',icon:<DashboardOutlined/>},
+ {id:'clients',label:'Clients',icon:<ContactsOutlined/>},
+ {id:'company',label:'Company & accounts',icon:<BankOutlined/>},
+ {id:'users',label:'Users',icon:<TeamOutlined/>,adminOnly:true},
+ {id:'journals',label:'Journals & ledger',icon:<FileTextOutlined/>},
+ {id:'reports',label:'Reports',icon:<BarChartOutlined/>},
+ {id:'gstr2b',label:'GSTR-2B ITC',icon:<FileProtectOutlined/>},
+ {id:'returns',label:'GSTR-3B & TDS',icon:<CalculatorOutlined/>},
+ {id:'tally',label:'Tally import/export',icon:<SwapOutlined/>},
+ {id:'opening',label:'Opening balances',icon:<AccountBookOutlined/>},
+ {id:'assets',label:'Fixed assets',icon:<ToolOutlined/>},
+ {id:'ai',label:'AI assistant',icon:<RobotOutlined/>},
+ {id:'security',label:'Security',icon:<SafetyCertificateOutlined/>},
+];
+export default function Root(){
+ const [theme,setTheme]=useState<'light'|'dark'>(()=>(localStorage.getItem('theme') as 'light'|'dark'|null)||(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+ useEffect(()=>{localStorage.setItem('theme',theme)},[theme]);
+ return <ConfigProvider locale={enUS} theme={{algorithm:theme==='dark'?antTheme.darkAlgorithm:antTheme.defaultAlgorithm}}>
+  <ProConfigProvider intl={enUSIntl}>
+   <AntApp><Workspace theme={theme} onToggleTheme={()=>setTheme(theme==='dark'?'light':'dark')}/></AntApp>
+  </ProConfigProvider>
+ </ConfigProvider>;
+}
+function Workspace({theme,onToggleTheme}:{theme:'light'|'dark';onToggleTheme:()=>void}){
  const [email,setEmail]=useState('');
  const [password,setPassword]=useState('');
  const [displayName,setDisplayName]=useState('');
@@ -41,7 +68,6 @@ export default function App(){
  const [trial,setTrial]=useState<TrialRow[]>([]);
  const [view,setView]=useState<View>('overview');
  const [aiOpen,setAiOpen]=useState(false);
- const [theme,setTheme]=useState<'light'|'dark'>(()=>(localStorage.getItem('theme') as 'light'|'dark'|null)||(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
  const [message,setMessage]=useState('');
  const [error,setError]=useState('');
  const [busy,setBusy]=useState(false);
@@ -115,7 +141,6 @@ export default function App(){
   setMessage(`Created company ${created.name}.`);
  });
 
- useEffect(()=>{document.documentElement.dataset.theme=theme;localStorage.setItem('theme',theme)},[theme]);
  useEffect(()=>{
   // Resume an existing server session after a page reload; otherwise just make sure a CSRF cookie exists.
   api<SessionUser>('/api/v1/auth/me').then(async me=>{await loadCompanies();startSession(me)}).catch(()=>ensureCsrfToken());
@@ -134,17 +159,24 @@ export default function App(){
   busy={busy} error={error} message={message}
   onSubmit={()=>run(inviteToken?acceptInvitation:signIn)}/>;
 
- return <div className="shell">
-  <Sidebar view={view} onNavigate={setView} isAdmin={isAdmin} email={email} onSignOut={()=>signOut()}/>
-
-  <main className="main">
-   <TopBar title={PAGES[view].title} subtitle={PAGES[view].subtitle} theme={theme} busy={busy}
-    onToggleTheme={()=>setTheme(theme==='dark'?'light':'dark')}
-    onRefresh={()=>run(async()=>{await loadCompanies();await reload()})}/>
-
-   {view!=='users'&&view!=='security'&&view!=='clients'&&<CompanyStrip companies={companies} companyId={companyId}
-    onSelect={setCompanyId} onCreate={createCompany} busy={busy}/>}
-
+ const pages=MENU.filter(m=>!m.adminOnly||isAdmin);
+ return <ProLayout title="FinoraAI" logo={<BankOutlined style={{fontSize:24}}/>} layout="mix" fixSiderbar fixedHeader
+  navTheme={theme==='dark'?'realDark':'light'} breadcrumbRender={()=>[]}
+  route={{path:'/',routes:pages.map(m=>({path:`/${m.id}`,name:m.label,icon:m.icon}))}}
+  location={{pathname:`/${view}`}}
+  menuItemRender={(item,dom)=><a onClick={e=>{e.preventDefault();setView(String(item.path).slice(1) as View)}}>{dom}</a>}
+  avatarProps={{icon:<UserOutlined/>,size:'small',title:email,render:(_,dom)=><Dropdown menu={{items:[
+   {key:'role',label:isAdmin?'Administrator':'Signed in',disabled:true},
+   {key:'signout',icon:<LogoutOutlined/>,label:'Sign out',onClick:()=>signOut()}]}}>{dom}</Dropdown>}}
+  actionsRender={()=>[
+   <Space key="actions">
+    <Switch checked={theme==='dark'} checkedChildren="Dark" unCheckedChildren="Light" onChange={onToggleTheme} aria-label="Toggle light or dark theme"/>
+    <Button icon={<ReloadOutlined/>} loading={busy} onClick={()=>run(async()=>{await loadCompanies();await reload()})}>Refresh</Button>
+   </Space>]}
+  footerRender={()=><DefaultFooter copyright="FinoraAI · Approval workflow enabled · AI proposes, people approve"/>}>
+  <PageContainer title={PAGES[view].title} subTitle={PAGES[view].subtitle}
+   content={view!=='users'&&view!=='security'&&view!=='clients'&&<CompanyStrip companies={companies} companyId={companyId}
+    onSelect={setCompanyId} onCreate={createCompany} busy={busy}/>}>
    {view==='clients'&&<ClientsView shell={shell} onOpenCompany={id=>{setCompanyId(id);setView('journals')}}/>}
 
    {view==='overview'&&<OverviewView companyId={companyId} accounts={accounts} journals={journals}
@@ -173,12 +205,10 @@ export default function App(){
 
    {view==='ai'&&(companyId!==''
     ? <AiWorkspace companyId={Number(companyId)} onChanged={reload}/>
-    : <p className="empty">Select or create a company to use the AI assistant.</p>)}
-
-   <footer>FinoraAI · Approval workflow enabled · AI proposes, people approve</footer>
-  </main>
+    : <Empty description="Select or create a company to use the AI assistant."/>)}
+  </PageContainer>
 
   <AiDock open={aiOpen} onOpenChange={setAiOpen} hidden={view==='ai'} companyId={companyId} onChanged={reload}
    onOpenFullPage={()=>{setView('ai');setAiOpen(false)}}/>
- </div>;
+ </ProLayout>;
 }

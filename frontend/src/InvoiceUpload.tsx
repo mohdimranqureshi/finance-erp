@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Check, Upload, X } from 'lucide-react';
+import dayjs from 'dayjs';
+import { Alert, Button, DatePicker, Form, Input, Modal, Select, Space, Table, Tag, Typography, Upload } from 'antd';
+import { CheckOutlined, CloseOutlined, UploadOutlined } from '@ant-design/icons';
 import { api, apiUpload, money } from './api';
 
 type Issue = { code: string; message: string };
 type Proposal = { id: number; payload: any; warnings: Issue[]; blockers: Issue[]; confidence?: number | null; sourceFile?: string };
 type Party = { id: number; name: string };
 type Fix = { partyId?: string; number?: string; date?: string };
-
-const backdrop: React.CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(15,25,22,.55)', zIndex: 1000, display: 'grid', placeItems: 'center', padding: 16 };
-const dialog: React.CSSProperties = { background: '#fff', borderRadius: 14, width: 'min(860px, 100%)', maxHeight: '90vh', overflowY: 'auto', padding: 20, boxShadow: '0 20px 60px rgba(0,0,0,.3)' };
 
 export default function InvoiceUpload({ companyId, kind, parties, busy, run, onCreated }: {
   companyId: number; kind: 'sale' | 'bill'; parties: Party[]; busy: boolean;
@@ -22,12 +21,6 @@ export default function InvoiceUpload({ companyId, kind, parties, busy, run, onC
 
   useEffect(() => { api<{ enabled: boolean; visionEnabled?: boolean }>('/api/v1/ai/status').then(s => { setEnabled(s.enabled); setVision(!!s.visionEnabled); }).catch(() => undefined); }, []);
   useEffect(() => { close(); }, [companyId]);
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
 
   function close() { setOpen(false); setProposal(null); setFile(null); setFix({}); }
 
@@ -57,39 +50,58 @@ export default function InvoiceUpload({ companyId, kind, parties, busy, run, onC
   const p = proposal?.payload;
   const codes = proposal?.blockers.map(b => b.code) ?? [];
   return <>
-    <button type="button" className="secondary" style={{ marginBottom: 14 }} onClick={() => setOpen(true)}><Upload size={15} />{title}</button>
-    {open && <div style={backdrop} onMouseDown={e => { if (e.target === e.currentTarget && !busy) close(); }}>
-      <div style={dialog} role="dialog" aria-modal="true" aria-label={title}>
-    <div className="panelhead">
-      <div><h2><Upload size={16} /> {title}</h2><p>{vision ? 'PDF (scanned or text), PNG or JPEG photos, TXT or CSV, up to 5 MB. Images are sent to your AI provider as cleaned PNG pages, and the result must be checked against the original.' : 'PDF with selectable text, TXT or CSV, up to 1 MB. Photos and scanned PDFs need image reading to be enabled by your administrator.'} Nothing is posted until you create the draft and a different person approves it.</p></div>
-      <button type="button" className="small secondary" aria-label="Close" disabled={busy} onClick={close}><X size={14} /></button>
-    </div>
-    {!proposal && <>
-      <form className="accountform" onSubmit={e => { e.preventDefault(); upload(); }}>
-        <label>File<input type="file" accept={vision ? '.pdf,.txt,.csv,.png,.jpg,.jpeg' : '.pdf,.txt,.csv'} onChange={e => setFile(e.target.files?.[0] ?? null)} /></label>
-        <button disabled={busy || !file || !enabled}><Upload size={15} />{busy ? 'Extracting…' : 'Extract details'}</button>
-      </form>
-      {!enabled && <p className="hint">Upload needs the AI provider to be configured. You can still enter the {sale ? 'invoice' : 'bill'} manually in the form.</p>}
-    </>}
-    {proposal && p && <div>
-      <strong>{sale ? 'Sales invoice' : `Purchase bill ${p.vendorInvoiceNumber || '(no number)'}`}</strong>
-      {proposal.sourceFile && <span className="muted"> · {proposal.sourceFile}</span>}
-      {proposal.confidence != null && <span className="chip" style={{ marginLeft: 8 }}>confidence {Math.round(Number(proposal.confidence) * 100)}%</span>}
-      <p>{(sale ? p.customerName : p.vendorName) || (sale ? 'Unknown customer' : 'Unknown vendor')}{(sale ? p.customerGstin : p.vendorGstin) ? ` (${sale ? p.customerGstin : p.vendorGstin})` : ''} · {(sale ? p.invoiceDate : p.billDate) || 'no date'}{p.dueDate ? ` · due ${p.dueDate}` : ''} · computed total {money(p.computedTotal)}{!sale && p.tdsSection ? ` · TDS ${p.tdsSection} @ ${p.tdsRate}% (verify)` : ''}</p>
-      <div className="tablewrap"><table><thead><tr><th>Description</th><th>HSN/SAC</th><th className="right">Qty</th><th className="right">Price</th><th className="right">GST %</th></tr></thead><tbody>
-        {p.lines.map((l: any, i: number) => <tr key={i}><td>{l.description}</td><td className="mono">{l.hsnSac}</td><td className="right">{l.quantity}</td><td className="right">{money(l.unitPrice)}</td><td className="right">{l.gstRate}</td></tr>)}</tbody></table></div>
-      {proposal.warnings.map((w, i) => <p key={i} className="hint">Check: {w.message}</p>)}
-      {proposal.blockers.map((b, i) => <p key={i} className="hint"><strong>Fix: </strong>{b.message}</p>)}
-      <div className="accountform">
-        {(codes.includes('VENDOR') || codes.includes('CUSTOMER')) && <label>{sale ? 'Customer' : 'Vendor'}<select value={fix.partyId || ''} onChange={e => setFix(f => ({ ...f, partyId: e.target.value }))}><option value="">Select</option>{parties.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
-        {codes.includes('INVOICE_NUMBER') && <label>Invoice number<input value={fix.number || ''} onChange={e => setFix(f => ({ ...f, number: e.target.value }))} /></label>}
-        {codes.includes('INVOICE_DATE') && <label>Invoice date<input type="date" value={fix.date || ''} onChange={e => setFix(f => ({ ...f, date: e.target.value }))} /></label>}
-        <button type="button" disabled={busy} onClick={accept}><Check size={15} />Create draft {sale ? 'invoice' : 'bill'}</button>
-        <button type="button" className="secondary" disabled={busy} onClick={reject}><X size={15} />Discard</button>
-      </div>
-      <p className="hint">Closing this window keeps the extraction under "Awaiting your review" on the AI assistant page.</p>
-    </div>}
-      </div>
-    </div>}
+    <Button icon={<UploadOutlined />} style={{ marginBlockEnd: 14 }} onClick={() => setOpen(true)}>{title}</Button>
+    <Modal open={open} onCancel={close} footer={null} width={860} maskClosable={!busy} closable={!busy}
+      title={<Space><UploadOutlined />{title}</Space>}>
+      <Typography.Paragraph type="secondary">{vision ? 'PDF (scanned or text), PNG or JPEG photos, TXT or CSV, up to 5 MB. Images are sent to your AI provider as cleaned PNG pages, and the result must be checked against the original.' : 'PDF with selectable text, TXT or CSV, up to 1 MB. Photos and scanned PDFs need image reading to be enabled by your administrator.'} Nothing is posted until you create the draft and a different person approves it.</Typography.Paragraph>
+      {!proposal && <>
+        <Form layout="vertical" onFinish={upload}>
+          <Form.Item label="File">
+            <Upload maxCount={1} accept={vision ? '.pdf,.txt,.csv,.png,.jpg,.jpeg' : '.pdf,.txt,.csv'}
+              fileList={file ? [{ uid: file.name, name: file.name, status: 'done' }] : []}
+              beforeUpload={f => { setFile(f); return false; }} onRemove={() => setFile(null)}>
+              <Button icon={<UploadOutlined />}>Choose file</Button>
+            </Upload>
+          </Form.Item>
+          <Button type="primary" htmlType="submit" icon={<UploadOutlined />} loading={busy} disabled={busy || !file || !enabled}>{busy ? 'Extracting…' : 'Extract details'}</Button>
+        </Form>
+        {!enabled && <Alert style={{ marginBlockStart: 14 }} type="info" showIcon message={`Upload needs the AI provider to be configured. You can still enter the ${sale ? 'invoice' : 'bill'} manually in the form.`} />}
+      </>}
+      {proposal && p && <Space direction="vertical" size={12} style={{ width: '100%' }}>
+        <Space wrap>
+          <Typography.Text strong>{sale ? 'Sales invoice' : `Purchase bill ${p.vendorInvoiceNumber || '(no number)'}`}</Typography.Text>
+          {proposal.sourceFile && <Typography.Text type="secondary">· {proposal.sourceFile}</Typography.Text>}
+          {proposal.confidence != null && <Tag>confidence {Math.round(Number(proposal.confidence) * 100)}%</Tag>}
+        </Space>
+        <Typography.Text>{(sale ? p.customerName : p.vendorName) || (sale ? 'Unknown customer' : 'Unknown vendor')}{(sale ? p.customerGstin : p.vendorGstin) ? ` (${sale ? p.customerGstin : p.vendorGstin})` : ''} · {(sale ? p.invoiceDate : p.billDate) || 'no date'}{p.dueDate ? ` · due ${p.dueDate}` : ''} · computed total {money(p.computedTotal)}{!sale && p.tdsSection ? ` · TDS ${p.tdsSection} @ ${p.tdsRate}% (verify)` : ''}</Typography.Text>
+        <Table size="small" bordered pagination={false} rowKey={(_, i) => String(i)} dataSource={p.lines as any[]}
+          columns={[
+            { title: 'Description', dataIndex: 'description' },
+            { title: 'HSN/SAC', dataIndex: 'hsnSac', render: (v: string) => <Typography.Text code>{v}</Typography.Text> },
+            { title: 'Qty', dataIndex: 'quantity', align: 'right' },
+            { title: 'Price', dataIndex: 'unitPrice', align: 'right', render: (v: number) => money(v) },
+            { title: 'GST %', dataIndex: 'gstRate', align: 'right' }
+          ]} />
+        {proposal.warnings.map((w, i) => <Alert key={`w${i}`} type="warning" showIcon message={`Check: ${w.message}`} />)}
+        {proposal.blockers.map((b, i) => <Alert key={`b${i}`} type="error" showIcon message={<><strong>Fix: </strong>{b.message}</>} />)}
+        <Form layout="vertical">
+          {(codes.includes('VENDOR') || codes.includes('CUSTOMER')) && <Form.Item label={sale ? 'Customer' : 'Vendor'}>
+            <Select value={fix.partyId || undefined} placeholder="Select" showSearch optionFilterProp="label" onChange={v => setFix(f => ({ ...f, partyId: v }))}
+              options={parties.map(x => ({ label: x.name, value: String(x.id) }))} />
+          </Form.Item>}
+          {codes.includes('INVOICE_NUMBER') && <Form.Item label="Invoice number">
+            <Input value={fix.number || ''} onChange={e => setFix(f => ({ ...f, number: e.target.value }))} />
+          </Form.Item>}
+          {codes.includes('INVOICE_DATE') && <Form.Item label="Invoice date">
+            <DatePicker value={fix.date ? dayjs(fix.date) : null} onChange={(_, s) => setFix(f => ({ ...f, date: typeof s === 'string' ? s : '' }))} />
+          </Form.Item>}
+          <Space wrap>
+            <Button type="primary" icon={<CheckOutlined />} disabled={busy} onClick={accept}>Create draft {sale ? 'invoice' : 'bill'}</Button>
+            <Button icon={<CloseOutlined />} disabled={busy} onClick={reject}>Discard</Button>
+          </Space>
+        </Form>
+        <Typography.Text type="secondary">Closing this window keeps the extraction under "Awaiting your review" on the AI assistant page.</Typography.Text>
+      </Space>}
+    </Modal>
   </>;
 }
