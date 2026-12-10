@@ -1,6 +1,7 @@
 package com.financeerp.controller;
 
 import com.financeerp.dto.PartyDto.CreatePartyRequest;
+import com.financeerp.dto.PartyDto.UpdatePartyRequest;
 import com.financeerp.service.PartyService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
@@ -19,6 +20,12 @@ public class PartyController {
 	@PostMapping
 	public Map<String, Object> create(@PathVariable long companyId, @Valid @RequestBody CreatePartyRequest req) {
 		return service.create(companyId, req);
+	}
+
+	@PutMapping("/{id}")
+	public Map<String, Object> update(@PathVariable long companyId, @PathVariable long id,
+			@Valid @RequestBody UpdatePartyRequest req) {
+		return service.update(companyId, id, req);
 	}
 
 	@GetMapping

@@ -32,7 +32,8 @@ code,.mono{font-family:ui-monospace,'Cascadia Mono',Consolas,monospace;font-size
 .right{text-align:right;font-variant-numeric:tabular-nums}.muted{color:var(--muted)}
 
 .shell{min-height:100vh}
-.sidebar{width:var(--nav-w);background:var(--sidebar);color:var(--sidebar-text);border-right:1px solid var(--sidebar-border);position:fixed;inset:0 auto 0 0;padding:18px 12px;display:flex;flex-direction:column;gap:3px;z-index:5}
+.sidebar{width:var(--nav-w);background:var(--sidebar);color:var(--sidebar-text);border-right:1px solid var(--sidebar-border);position:fixed;inset:0 auto 0 0;padding:18px 12px;display:flex;flex-direction:column;gap:3px;z-index:5;overflow-y:auto;overscroll-behavior:contain}
+.sidebar>*{flex:none}
 .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 22px}
 .mark{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;background:linear-gradient(145deg,var(--primary),#6d28d9);color:#fff;flex:none;box-shadow:var(--shadow-xs)}
 .brand strong{display:block;font-size:15px;color:var(--text);letter-spacing:-.015em}.brand small{display:block;font-size:9px;letter-spacing:1.4px;color:var(--muted);margin-top:2px;font-weight:600}

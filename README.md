@@ -216,3 +216,9 @@ The screens are type-checked and built with `npm run build`, but have not been e
 - Users enrol with `POST /api/v1/auth/mfa/setup` and `/mfa/enable` (which returns 10 single-use recovery codes once) and remove it with `/mfa/disable`. Admins can `POST /api/v1/admin/users/{id}/disable|enable` and `/{id}/mfa/reset`; these end that user's sessions.
 - TOTP secrets are encrypted with AES-256-GCM. **In the `prod` profile `MFA_ENCRYPTION_KEY` (base64 of 32 random bytes, e.g. `openssl rand -base64 32`) is required and the app will not start without it.** Outside prod an ephemeral key is generated with a warning, and enrolled MFA stops working after a restart. `app.security.basic-auth-enabled` defaults to `true` and is `false` in `prod`.
 - Remaining risks: sessions and lockout are in memory (single instance); there is no per-IP rate limiting; MFA enrolment does not re-ask for the password.
+
+## License
+
+Copyright (c) 2026. All rights reserved.
+
+This software is proprietary. No part of it may be used, copied, modified, merged, published, distributed, sublicensed or sold without prior written permission from the copyright holder. Third-party dependencies remain under their own licenses.

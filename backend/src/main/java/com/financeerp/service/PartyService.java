@@ -2,6 +2,7 @@ package com.financeerp.service;
 
 import com.financeerp.domain.IndiaTax;
 import com.financeerp.dto.PartyDto.CreatePartyRequest;
+import com.financeerp.dto.PartyDto.UpdatePartyRequest;
 import com.financeerp.repository.PartyRepository;
 import com.financeerp.security.CompanyAccess;
 import org.springframework.stereotype.Service;
@@ -23,9 +24,32 @@ public class PartyService {
 
 	public Map<String, Object> create(long companyId, CreatePartyRequest req) {
 		access.requireRole(companyId, Set.of("OWNER", "ACCOUNTANT"));
-		String state = req.stateCode().trim();
-		String gstin = req.gstin() == null || req.gstin().isBlank() ? null : req.gstin().trim().toUpperCase();
-		String pan = req.pan() == null || req.pan().isBlank() ? null : req.pan().trim().toUpperCase();
+		String[] tax = validateTax(req.stateCode(), req.gstin(), req.pan());
+		Map<String, Object> party = repository.insertParty(companyId,
+				req.partyType() == null ? "CUSTOMER" : req.partyType(), req.name().trim(), tax[1], tax[2], tax[0],
+				blank(req.email()), blank(req.addressLine()), blank(req.city()), blank(req.pincode()));
+		poster.audit(companyId, "PARTY_CREATED", "PARTY", ((Number) party.get("id")).longValue(),
+				String.valueOf(party.get("partyType")));
+		return party;
+	}
+
+	// The party type is fixed after creation because invoices, bills and opening balances depend on it.
+	public Map<String, Object> update(long companyId, long id, UpdatePartyRequest req) {
+		access.requireRole(companyId, Set.of("OWNER", "ACCOUNTANT"));
+		String[] tax = validateTax(req.stateCode(), req.gstin(), req.pan());
+		Map<String, Object> party = repository
+				.updateParty(companyId, id, req.name().trim(), tax[1], tax[2], tax[0], blank(req.email()),
+						blank(req.addressLine()), blank(req.city()), blank(req.pincode()))
+				.orElseThrow(() -> new IllegalArgumentException("Customer or vendor not found."));
+		poster.audit(companyId, "PARTY_UPDATED", "PARTY", id, String.valueOf(party.get("partyType")));
+		return party;
+	}
+
+	/** Returns {state, gstin, pan}; GSTIN and PAN are null when not supplied. */
+	private static String[] validateTax(String stateCode, String gstinIn, String panIn) {
+		String state = stateCode.trim();
+		String gstin = blank(gstinIn) == null ? null : gstinIn.trim().toUpperCase();
+		String pan = blank(panIn) == null ? null : panIn.trim().toUpperCase();
 		if (!IndiaTax.STATES.containsKey(state))
 			throw new IllegalArgumentException("Unknown GST state code.");
 		if (gstin != null) {
@@ -37,12 +61,7 @@ public class PartyService {
 		}
 		if (pan != null && !IndiaTax.isValidPan(pan))
 			throw new IllegalArgumentException("PAN is invalid.");
-		Map<String, Object> party = repository.insertParty(companyId,
-				req.partyType() == null ? "CUSTOMER" : req.partyType(), req.name().trim(), gstin, pan, state,
-				req.email(), blank(req.addressLine()), blank(req.city()), blank(req.pincode()));
-		poster.audit(companyId, "PARTY_CREATED", "PARTY", ((Number) party.get("id")).longValue(),
-				String.valueOf(party.get("partyType")));
-		return party;
+		return new String[] { state, gstin, pan };
 	}
 
 	public List<Map<String, Object>> list(long companyId, String type) {

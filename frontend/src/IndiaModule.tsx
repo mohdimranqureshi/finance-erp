@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FileText, Landmark, Plus, Receipt, Sparkles, Users } from 'lucide-react';
+import { FileText, Landmark, Pencil, Plus, Receipt, Sparkles, Users } from 'lucide-react';
 import { api, money } from './api';
 import { useToastFeed } from './toast';
 import InvoiceUpload from './InvoiceUpload';
@@ -7,7 +7,7 @@ import InvoiceUpload from './InvoiceUpload';
 type Account = { id: number; code: string; name: string; accountType: string };
 type State = { code: string; name: string };
 type Reference = { states: State[]; gstRates: number[]; tdsSections: { section: string; description: string; indicativeRate: number }[]; tcsSections?: { section: string; description: string; indicativeRate: number }[] };
-type Party = { id: number; partyType: string; name: string; gstin?: string | null; stateCode: string };
+type Party = { id: number; partyType: string; name: string; gstin?: string | null; stateCode: string; email?: string | null; addressLine?: string | null; city?: string | null; pincode?: string | null };
 type Doc = { id: number; invoiceNumber?: string; vendorInvoiceNumber?: string; invoiceDate?: string; billDate?: string; customerName?: string; vendorName?: string; supplyType: string; taxableAmount: number; cgstAmount: number; sgstAmount: number; igstAmount: number; totalAmount: number; tdsAmount?: number; tcsAmount?: number; reverseCharge?: boolean; status: string; journalEntryId?: number | null; journalStatus?: string | null };
 type Heads = { taxableValue: number; cgst: number; sgst: number; igst: number };
 type GstSummary = { outwardSupplies: Heads; eligibleItc: Heads; netByHead: { cgst: number; sgst: number; igst: number; total: number }; note: string };
@@ -25,7 +25,7 @@ export default function IndiaModule({ companyId, accounts, onLedgerChanged }: { 
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
   const [gstin, setGstin] = useState(''), [pan, setPan] = useState(''), [tan, setTan] = useState(''), [stateCode, setStateCode] = useState(''), [addr, setAddr] = useState(''), [city, setCity] = useState(''), [pin, setPin] = useState('');
   const [parties, setParties] = useState<Party[]>([]), [invoices, setInvoices] = useState<Doc[]>([]), [bills, setBills] = useState<Doc[]>([]);
-  const [pType, setPType] = useState('CUSTOMER'), [pName, setPName] = useState(''), [pGstin, setPGstin] = useState(''), [pState, setPState] = useState(''), [pAddr, setPAddr] = useState(''), [pCity, setPCity] = useState(''), [pPin, setPPin] = useState('');
+  const [pType, setPType] = useState('CUSTOMER'), [pName, setPName] = useState(''), [pGstin, setPGstin] = useState(''), [pState, setPState] = useState(''), [pAddr, setPAddr] = useState(''), [pCity, setPCity] = useState(''), [pPin, setPPin] = useState(''), [pEmail, setPEmail] = useState(''), [editingId, setEditingId] = useState<number | null>(null);
   const [invCustomer, setInvCustomer] = useState(''), [invDate, setInvDate] = useState(today()), [invDesc, setInvDesc] = useState(''), [invHsn, setInvHsn] = useState('998314'), [invQty, setInvQty] = useState('1'), [invPrice, setInvPrice] = useState(''), [invRate, setInvRate] = useState('18'), [tcsSection, setTcsSection] = useState(''), [tcsRate, setTcsRate] = useState('');
   const [billVendor, setBillVendor] = useState(''), [billNo, setBillNo] = useState(''), [billDate, setBillDate] = useState(today()), [billDesc, setBillDesc] = useState(''), [billHsn, setBillHsn] = useState('998311'), [billPrice, setBillPrice] = useState(''), [billRate, setBillRate] = useState('18'), [billAccount, setBillAccount] = useState(''), [billItc, setBillItc] = useState(true), [billRcm, setBillRcm] = useState(false), [tdsSection, setTdsSection] = useState(''), [tdsRate, setTdsRate] = useState('');
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
@@ -58,9 +58,18 @@ export default function IndiaModule({ companyId, accounts, onLedgerChanged }: { 
     const r = await api<{ created: number }>(`${base}/india/chart-of-accounts`, { method: 'POST' });
     await onLedgerChanged(); setMessage(`Indian chart of accounts ready (${r.created} new accounts).`);
   });
+  const resetPartyForm = () => { setEditingId(null); setPType('CUSTOMER'); setPName(''); setPGstin(''); setPState(''); setPEmail(''); setPAddr(''); setPCity(''); setPPin(''); };
+  const editParty = (p: Party) => {
+    setEditingId(p.id); setPType(p.partyType); setPName(p.name); setPGstin(p.gstin || ''); setPState(p.stateCode.trim());
+    setPEmail(p.email || ''); setPAddr(p.addressLine || ''); setPCity(p.city || ''); setPPin(p.pincode || '');
+    setError(''); setMessage('');
+  };
   const addParty = () => run(async () => {
-    await api(`${base}/parties`, { method: 'POST', body: JSON.stringify({ partyType: pType, name: pName, gstin: pGstin, stateCode: pState, addressLine: pAddr, city: pCity, pincode: pPin }) });
-    setPName(''); setPGstin(''); setPAddr(''); setPCity(''); setPPin(''); await load(); setMessage('Party added.');
+    const body = { name: pName, gstin: pGstin, stateCode: pState, email: pEmail, addressLine: pAddr, city: pCity, pincode: pPin };
+    if (editingId === null) await api(`${base}/parties`, { method: 'POST', body: JSON.stringify({ partyType: pType, ...body }) });
+    else await api(`${base}/parties/${editingId}`, { method: 'PUT', body: JSON.stringify(body) });
+    const updated = editingId !== null;
+    resetPartyForm(); await load(); setMessage(updated ? 'Party updated.' : 'Party added.');
   });
   const createInvoice = () => run(async () => {
     await post(`${base}/sales-invoices`, { customerId: Number(invCustomer), invoiceDate: invDate, tcsSection: tcsSection || null, tcsRate: tcsSection ? Number(tcsRate) : null, lines: [{ description: invDesc, hsnSac: invHsn, quantity: Number(invQty), unitPrice: Number(invPrice), gstRate: Number(invRate) }] });
@@ -133,18 +142,20 @@ export default function IndiaModule({ companyId, accounts, onLedgerChanged }: { 
     <section className="panel below">
       <div className="panelhead"><div><h2><Users size={16} /> Customers and vendors</h2><p>{customers.length} customers · {vendors.length} vendors</p></div></div>
       <form className="accountform" onSubmit={e => { e.preventDefault(); addParty(); }}>
-        <label>Type<select value={pType} onChange={e => setPType(e.target.value)}><option>CUSTOMER</option><option>VENDOR</option></select></label>
+        <label>Type<select value={pType} onChange={e => setPType(e.target.value)} disabled={editingId !== null}><option>CUSTOMER</option><option>VENDOR</option></select></label>
         <label>Name<input value={pName} onChange={e => setPName(e.target.value)} required /></label>
         <label>GSTIN<input value={pGstin} onChange={e => setPGstin(e.target.value.toUpperCase())} maxLength={15} /></label>
         <label>State<select value={pState} onChange={e => setPState(e.target.value)} required><option value="">Select state</option>{stateOptions}</select></label>
+        <label>Email<input type="email" value={pEmail} onChange={e => setPEmail(e.target.value)} maxLength={254} /></label>
         <label>Address<input value={pAddr} onChange={e => setPAddr(e.target.value)} maxLength={200} /></label>
         <label>City<input value={pCity} onChange={e => setPCity(e.target.value)} maxLength={100} /></label>
         <label>PIN code<input value={pPin} onChange={e => setPPin(e.target.value)} pattern="[1-9][0-9]{5}" maxLength={6} /></label>
-        <button disabled={busy}><Plus size={15} />Add party</button>
+        <button disabled={busy}>{editingId === null ? <><Plus size={15} />Add party</> : <><Pencil size={15} />Update party</>}</button>
+        {editingId !== null && <button type="button" className="secondary" disabled={busy} onClick={resetPartyForm}>Cancel</button>}
       </form>
-      <div className="tablewrap"><table><thead><tr><th>Name</th><th>Type</th><th>GSTIN</th><th>State</th></tr></thead><tbody>
-        {parties.map(p => <tr key={p.id}><td>{p.name}</td><td><span className="chip">{p.partyType}</span></td><td className="mono">{p.gstin || 'Unregistered'}</td><td>{stateName(p.stateCode)}</td></tr>)}
-        {!parties.length && <tr><td colSpan={4} className="empty">Add a customer or vendor above.</td></tr>}</tbody></table></div>
+      <div className="tablewrap"><table><thead><tr><th>Name</th><th>Type</th><th>GSTIN</th><th>State</th><th>Action</th></tr></thead><tbody>
+        {parties.map(p => <tr key={p.id}><td>{p.name}</td><td><span className="chip">{p.partyType}</span></td><td className="mono">{p.gstin || 'Unregistered'}</td><td>{stateName(p.stateCode)}</td><td><button type="button" className="small secondary" disabled={busy} onClick={() => editParty(p)}><Pencil size={13} />Edit</button></td></tr>)}
+        {!parties.length && <tr><td colSpan={5} className="empty">Add a customer or vendor above.</td></tr>}</tbody></table></div>
     </section>
 
     <section className="panel below">

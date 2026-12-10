@@ -13,4 +13,9 @@ public final class PartyDto {
 			@Size(max = 254) String email, @Size(max = 200) String addressLine, @Size(max = 100) String city,
 			@Pattern(regexp = "([1-9][0-9]{5})?") String pincode) {
 	}
+
+	public record UpdatePartyRequest(@NotBlank @Size(max = 180) String name, String gstin, String pan,
+			@NotBlank String stateCode, @Size(max = 254) String email, @Size(max = 200) String addressLine,
+			@Size(max = 100) String city, @Pattern(regexp = "([1-9][0-9]{5})?") String pincode) {
+	}
 }
