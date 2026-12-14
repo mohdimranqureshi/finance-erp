@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import dayjs from 'dayjs';
-import { Alert, Button, DatePicker, Form, Input, Modal, Select, Space, Table, Tag, Typography, Upload } from 'antd';
-import { CheckOutlined, CloseOutlined, UploadOutlined } from '@ant-design/icons';
+import { Check, Upload, X } from 'lucide-react';
 import { api, apiUpload, money } from './api';
+import { Alert, Badge, Button, Code, DateInput, FilePicker, Form, FormItem, Input, Modal, Muted, Select, Table, useForm } from './components/ui';
 
 type Issue = { code: string; message: string };
 type Proposal = { id: number; payload: any; warnings: Issue[]; blockers: Issue[]; confidence?: number | null; sourceFile?: string };
@@ -16,6 +15,7 @@ export default function InvoiceUpload({ companyId, kind, parties, busy, run, onC
   const base = `/api/v1/companies/${companyId}`;
   const sale = kind === 'sale';
   const title = sale ? 'Upload GST sales invoice' : 'Upload purchase bill';
+  const uploadForm = useForm();
   const [open, setOpen] = useState(false), [enabled, setEnabled] = useState(false), [vision, setVision] = useState(false), [file, setFile] = useState<File | null>(null);
   const [proposal, setProposal] = useState<Proposal | null>(null), [fix, setFix] = useState<Fix>({});
 
@@ -50,58 +50,55 @@ export default function InvoiceUpload({ companyId, kind, parties, busy, run, onC
   const p = proposal?.payload;
   const codes = proposal?.blockers.map(b => b.code) ?? [];
   return <>
-    <Button icon={<UploadOutlined />} style={{ marginBlockEnd: 14 }} onClick={() => setOpen(true)}>{title}</Button>
+    <Button icon={<Upload className="size-4" />} className="mb-3.5" onClick={() => setOpen(true)}>{title}</Button>
     <Modal open={open} onCancel={close} footer={null} width={860} maskClosable={!busy} closable={!busy}
-      title={<Space><UploadOutlined />{title}</Space>}>
-      <Typography.Paragraph type="secondary">{vision ? 'PDF (scanned or text), PNG or JPEG photos, TXT or CSV, up to 5 MB. Images are sent to your AI provider as cleaned PNG pages, and the result must be checked against the original.' : 'PDF with selectable text, TXT or CSV, up to 1 MB. Photos and scanned PDFs need image reading to be enabled by your administrator.'} Nothing is posted until you create the draft and a different person approves it.</Typography.Paragraph>
+      title={<><Upload className="size-5" />{title}</>}>
+      <p className="mb-4 text-theme-sm text-gray-500 dark:text-gray-400">{vision ? 'PDF (scanned or text), PNG or JPEG photos, TXT or CSV, up to 5 MB. Images are sent to your AI provider as cleaned PNG pages, and the result must be checked against the original.' : 'PDF with selectable text, TXT or CSV, up to 1 MB. Photos and scanned PDFs need image reading to be enabled by your administrator.'} Nothing is posted until you create the draft and a different person approves it.</p>
       {!proposal && <>
-        <Form layout="vertical" onFinish={upload}>
-          <Form.Item label="File">
-            <Upload maxCount={1} accept={vision ? '.pdf,.txt,.csv,.png,.jpg,.jpeg' : '.pdf,.txt,.csv'}
-              fileList={file ? [{ uid: file.name, name: file.name, status: 'done' }] : []}
-              beforeUpload={f => { setFile(f); return false; }} onRemove={() => setFile(null)}>
-              <Button icon={<UploadOutlined />}>Choose file</Button>
-            </Upload>
-          </Form.Item>
-          <Button type="primary" htmlType="submit" icon={<UploadOutlined />} loading={busy} disabled={busy || !file || !enabled}>{busy ? 'Extracting…' : 'Extract details'}</Button>
+        <Form form={uploadForm} onFinish={upload}>
+          <FormItem label="File">
+            <FilePicker accept={vision ? '.pdf,.txt,.csv,.png,.jpg,.jpeg' : '.pdf,.txt,.csv'} icon={<Upload className="size-4" />}
+              file={file} onSelect={setFile} onClear={() => setFile(null)}>Choose file</FilePicker>
+          </FormItem>
+          <Button variant="primary" type="submit" icon={<Upload className="size-4" />} loading={busy} disabled={busy || !file || !enabled}>{busy ? 'Extracting…' : 'Extract details'}</Button>
         </Form>
-        {!enabled && <Alert style={{ marginBlockStart: 14 }} type="info" showIcon message={`Upload needs the AI provider to be configured. You can still enter the ${sale ? 'invoice' : 'bill'} manually in the form.`} />}
+        {!enabled && <Alert className="mt-3.5" type="info" message={`Upload needs the AI provider to be configured. You can still enter the ${sale ? 'invoice' : 'bill'} manually in the form.`} />}
       </>}
-      {proposal && p && <Space direction="vertical" size={12} style={{ width: '100%' }}>
-        <Space wrap>
-          <Typography.Text strong>{sale ? 'Sales invoice' : `Purchase bill ${p.vendorInvoiceNumber || '(no number)'}`}</Typography.Text>
-          {proposal.sourceFile && <Typography.Text type="secondary">· {proposal.sourceFile}</Typography.Text>}
-          {proposal.confidence != null && <Tag>confidence {Math.round(Number(proposal.confidence) * 100)}%</Tag>}
-        </Space>
-        <Typography.Text>{(sale ? p.customerName : p.vendorName) || (sale ? 'Unknown customer' : 'Unknown vendor')}{(sale ? p.customerGstin : p.vendorGstin) ? ` (${sale ? p.customerGstin : p.vendorGstin})` : ''} · {(sale ? p.invoiceDate : p.billDate) || 'no date'}{p.dueDate ? ` · due ${p.dueDate}` : ''} · computed total {money(p.computedTotal)}{!sale && p.tdsSection ? ` · TDS ${p.tdsSection} @ ${p.tdsRate}% (verify)` : ''}</Typography.Text>
-        <Table size="small" bordered pagination={false} rowKey={(_, i) => String(i)} dataSource={p.lines as any[]}
+      {proposal && p && <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <strong className="text-gray-800 dark:text-white/90">{sale ? 'Sales invoice' : `Purchase bill ${p.vendorInvoiceNumber || '(no number)'}`}</strong>
+          {proposal.sourceFile && <Muted>· {proposal.sourceFile}</Muted>}
+          {proposal.confidence != null && <Badge>confidence {Math.round(Number(proposal.confidence) * 100)}%</Badge>}
+        </div>
+        <div className="text-sm text-gray-700 dark:text-gray-400">{(sale ? p.customerName : p.vendorName) || (sale ? 'Unknown customer' : 'Unknown vendor')}{(sale ? p.customerGstin : p.vendorGstin) ? ` (${sale ? p.customerGstin : p.vendorGstin})` : ''} · {(sale ? p.invoiceDate : p.billDate) || 'no date'}{p.dueDate ? ` · due ${p.dueDate}` : ''} · computed total {money(p.computedTotal)}{!sale && p.tdsSection ? ` · TDS ${p.tdsSection} @ ${p.tdsRate}% (verify)` : ''}</div>
+        <Table size="small" pagination={false} rowKey={(_, i) => String(i)} dataSource={p.lines as any[]}
           columns={[
             { title: 'Description', dataIndex: 'description' },
-            { title: 'HSN/SAC', dataIndex: 'hsnSac', render: (v: string) => <Typography.Text code>{v}</Typography.Text> },
+            { title: 'HSN/SAC', dataIndex: 'hsnSac', render: (v: string) => <Code>{v}</Code> },
             { title: 'Qty', dataIndex: 'quantity', align: 'right' },
             { title: 'Price', dataIndex: 'unitPrice', align: 'right', render: (v: number) => money(v) },
             { title: 'GST %', dataIndex: 'gstRate', align: 'right' }
           ]} />
-        {proposal.warnings.map((w, i) => <Alert key={`w${i}`} type="warning" showIcon message={`Check: ${w.message}`} />)}
-        {proposal.blockers.map((b, i) => <Alert key={`b${i}`} type="error" showIcon message={<><strong>Fix: </strong>{b.message}</>} />)}
-        <Form layout="vertical">
-          {(codes.includes('VENDOR') || codes.includes('CUSTOMER')) && <Form.Item label={sale ? 'Customer' : 'Vendor'}>
-            <Select value={fix.partyId || undefined} placeholder="Select" showSearch optionFilterProp="label" onChange={v => setFix(f => ({ ...f, partyId: v }))}
+        {proposal.warnings.map((w, i) => <Alert key={`w${i}`} type="warning" message={`Check: ${w.message}`} />)}
+        {proposal.blockers.map((b, i) => <Alert key={`b${i}`} type="error" message={<><strong>Fix: </strong>{b.message}</>} />)}
+        <div className="space-y-4">
+          {(codes.includes('VENDOR') || codes.includes('CUSTOMER')) && <FormItem label={sale ? 'Customer' : 'Vendor'}>
+            <Select value={fix.partyId || undefined} placeholder="Select" onChange={v => setFix(f => ({ ...f, partyId: v }))}
               options={parties.map(x => ({ label: x.name, value: String(x.id) }))} />
-          </Form.Item>}
-          {codes.includes('INVOICE_NUMBER') && <Form.Item label="Invoice number">
-            <Input value={fix.number || ''} onChange={e => setFix(f => ({ ...f, number: e.target.value }))} />
-          </Form.Item>}
-          {codes.includes('INVOICE_DATE') && <Form.Item label="Invoice date">
-            <DatePicker value={fix.date ? dayjs(fix.date) : null} onChange={(_, s) => setFix(f => ({ ...f, date: typeof s === 'string' ? s : '' }))} />
-          </Form.Item>}
-          <Space wrap>
-            <Button type="primary" icon={<CheckOutlined />} disabled={busy} onClick={accept}>Create draft {sale ? 'invoice' : 'bill'}</Button>
-            <Button icon={<CloseOutlined />} disabled={busy} onClick={reject}>Discard</Button>
-          </Space>
-        </Form>
-        <Typography.Text type="secondary">Closing this window keeps the extraction under "Awaiting your review" on the AI assistant page.</Typography.Text>
-      </Space>}
+          </FormItem>}
+          {codes.includes('INVOICE_NUMBER') && <FormItem label="Invoice number">
+            <Input value={fix.number || ''} onChange={v => setFix(f => ({ ...f, number: v }))} />
+          </FormItem>}
+          {codes.includes('INVOICE_DATE') && <FormItem label="Invoice date">
+            <DateInput value={fix.date || ''} onChange={v => setFix(f => ({ ...f, date: v }))} />
+          </FormItem>}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="primary" icon={<Check className="size-4" />} disabled={busy} onClick={accept}>Create draft {sale ? 'invoice' : 'bill'}</Button>
+            <Button icon={<X className="size-4" />} disabled={busy} onClick={reject}>Discard</Button>
+          </div>
+        </div>
+        <Muted className="block">Closing this window keeps the extraction under "Awaiting your review" on the AI assistant page.</Muted>
+      </div>}
     </Modal>
   </>;
 }

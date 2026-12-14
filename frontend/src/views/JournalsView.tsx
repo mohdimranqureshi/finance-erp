@@ -1,50 +1,43 @@
-import { App, Button, Space, Table, Tag, Typography } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
-import { ProForm, ProFormDatePicker, ProFormDigit, ProFormSelect, ProFormText, ProTable } from '@ant-design/pro-components';
-import type { ProColumns } from '@ant-design/pro-components';
+import { Plus } from 'lucide-react';
 import { api, money } from '../api';
-import { Panel } from '../ui';
+import { Badge, Button, Code, DateInput, Form, FormItem, Input, InputNumber, Muted, Panel, Select, Table, useConfirm, useForm } from '../components/ui';
+import type { Column } from '../components/ui';
 import { ExportBar } from '../exporters';
 import type { Account, Journal, Shell, TrialRow } from '../types';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
 type JournalForm = {
-  description: string; date: unknown; debitAccount?: number; creditAccount?: number; amount: number;
+  description: string; date: string; debitAccount?: number; creditAccount?: number; amount: number;
 };
-
-const dateText = (value: unknown) =>
-  typeof value === 'string' ? value.slice(0, 10) : (value as { format(f: string): string }).format('YYYY-MM-DD');
 
 function JournalAction({ journal, busy, onSubmit, onApprove, onPost, onReverse }: {
   journal: Journal; busy: boolean;
   onSubmit: () => void; onApprove: () => void; onPost: () => void; onReverse: () => void;
 }) {
   if (journal.status === 'DRAFT')
-    return <Button size="small" type="primary" disabled={busy} onClick={onSubmit}>Submit for approval</Button>;
+    return <Button size="sm" variant="primary" disabled={busy} onClick={onSubmit}>Submit for approval</Button>;
   if (journal.status === 'SUBMITTED')
-    return <Button size="small" type="primary" disabled={busy} onClick={onApprove}>Approve</Button>;
+    return <Button size="sm" variant="primary" disabled={busy} onClick={onApprove}>Approve</Button>;
   if (journal.status === 'APPROVED')
-    return <Button size="small" type="primary" disabled={busy} onClick={onPost}>Post approved</Button>;
+    return <Button size="sm" variant="primary" disabled={busy} onClick={onPost}>Post approved</Button>;
   if (journal.status === 'POSTED' && !journal.reversalOfJournalId && !journal.reversedByJournalId)
-    return <Button size="small" disabled={busy} onClick={onReverse}>Reverse</Button>;
-  return <Typography.Text type="secondary">
+    return <Button size="sm" disabled={busy} onClick={onReverse}>Reverse</Button>;
+  return <Muted>
     {journal.reversalOfJournalId ? `Reversal of #${journal.reversalOfJournalId}`
       : journal.reversedByJournalId ? `Reversal draft #${journal.reversedByJournalId} pending`
         : 'In ledger'}
-  </Typography.Text>;
+  </Muted>;
 }
 
 export default function JournalsView({ companyId, accounts, journals, trial, debits, credits, reload, shell }: {
   companyId: number | ''; accounts: Account[]; journals: Journal[]; trial: TrialRow[];
   debits: number; credits: number; reload: () => Promise<void>; shell: Shell;
 }) {
-  const { modal } = App.useApp();
-  const confirm = (content: string) => new Promise<boolean>(resolve => {
-    modal.confirm({ title: content, onOk: () => resolve(true), onCancel: () => resolve(false) });
-  });
+  const confirm = useConfirm();
+  const form = useForm<JournalForm>({ description: 'Opening capital', date: todayIso(), amount: 100000 });
 
-  const createJournal = (values: JournalForm) => shell.run(async () => {
+  const createJournal = (values: Partial<JournalForm>) => shell.run(async () => {
     const { description, debitAccount, creditAccount } = values;
     if (!companyId || !debitAccount || !creditAccount) throw Error('Select a company and both accounts.');
     const value = Number(values.amount);
@@ -52,7 +45,7 @@ export default function JournalsView({ companyId, accounts, journals, trial, deb
     const journal = await api<Journal>(`/api/v1/companies/${companyId}/journals`, {
       method: 'POST',
       body: JSON.stringify({
-        journalDate: dateText(values.date), description, lines: [
+        journalDate: (values.date ?? '').slice(0, 10), description, lines: [
           { accountId: Number(debitAccount), description: 'Debit line', debit: value, credit: 0 },
           { accountId: Number(creditAccount), description: 'Credit line', debit: 0, credit: value },
         ],
@@ -79,13 +72,13 @@ export default function JournalsView({ companyId, accounts, journals, trial, deb
 
   const accountOptions = accounts.map(a => ({ value: a.id, label: `${a.code} — ${a.name}` }));
 
-  const journalColumns: ProColumns<Journal>[] = [
-    { title: 'Journal', key: 'journal', render: (_, j) => <Typography.Text code>JE-{String(j.id).padStart(5, '0')}</Typography.Text> },
+  const journalColumns: Column<Journal>[] = [
+    { title: 'Journal', key: 'journal', render: (_, j) => <Code>JE-{String(j.id).padStart(5, '0')}</Code> },
     { title: 'Date', dataIndex: 'journalDate' },
     { title: 'Description', dataIndex: 'description' },
     {
       title: 'Status', key: 'status',
-      render: (_, j) => <Tag color={j.status === 'POSTED' || j.status === 'APPROVED' ? 'success' : 'warning'}>{j.status}</Tag>,
+      render: (_, j) => <Badge color={j.status === 'POSTED' || j.status === 'APPROVED' ? 'success' : 'warning'}>{j.status}</Badge>,
     },
     {
       title: 'Action', key: 'action',
@@ -97,43 +90,41 @@ export default function JournalsView({ companyId, accounts, journals, trial, deb
     },
   ];
 
-  const trialColumns: ProColumns<TrialRow>[] = [
-    { title: 'Code', key: 'code', render: (_, r) => <Typography.Text code>{r.code}</Typography.Text> },
+  const trialColumns: Column<TrialRow>[] = [
+    { title: 'Code', key: 'code', render: (_, r) => <Code>{r.code}</Code> },
     { title: 'Account', dataIndex: 'name' },
     { title: 'Type', dataIndex: 'accountType' },
-    { title: 'Last entry', key: 'lastEntryDate', render: (_, r) => r.lastEntryDate || <Typography.Text type="secondary">—</Typography.Text> },
+    { title: 'Last entry', key: 'lastEntryDate', render: (_, r) => r.lastEntryDate || <Muted>—</Muted> },
     { title: 'Debits', key: 'debitTotal', align: 'right', render: (_, r) => money(Number(r.debitTotal)) },
     { title: 'Credits', key: 'creditTotal', align: 'right', render: (_, r) => money(Number(r.creditTotal)) },
   ];
 
   return <>
-    <Panel title="New journal" description="Balanced double-entry transaction" aside={<Tag color="warning">Draft</Tag>}>
-      <ProForm<JournalForm>
-        layout="inline"
-        initialValues={{ description: 'Opening capital', date: todayIso(), amount: 100000 }}
-        onFinish={async values => { await createJournal(values); }}
-        submitter={{
-          render: () => <Button type="primary" htmlType="submit" icon={<PlusOutlined />} disabled={shell.busy || !companyId}>
-            Create draft journal
-          </Button>,
-        }}>
-        <ProFormText name="description" label="Description" rules={[{ required: true }]} />
-        <ProFormDatePicker name="date" label="Date" rules={[{ required: true }]} allowClear={false} />
-        <ProFormSelect name="debitAccount" label="Debit account" placeholder="Select account" width="md"
-          options={accountOptions} rules={[{ required: true }]} />
-        <ProFormSelect name="creditAccount" label="Credit account" placeholder="Select account" width="md"
-          options={accountOptions} rules={[{ required: true }]} />
-        <ProFormDigit name="amount" label="Amount (INR)" min={0.01} fieldProps={{ step: 0.01, precision: 2 }}
-          rules={[{ required: true }]} />
-      </ProForm>
-      <Typography.Paragraph type="secondary" style={{ marginBlockStart: 12, marginBlockEnd: 0 }}>
+    <Panel title="New journal" description="Balanced double-entry transaction" aside={<Badge color="warning">Draft</Badge>}>
+      <Form form={form} layout="inline" onFinish={values => createJournal(values)}>
+        <FormItem name="description" label="Description" rules={[{ required: true }]}><Input /></FormItem>
+        <FormItem name="date" label="Date" rules={[{ required: true }]}><DateInput /></FormItem>
+        <FormItem name="debitAccount" label="Debit account" rules={[{ required: true }]} className="w-64">
+          <Select placeholder="Select account" options={accountOptions} />
+        </FormItem>
+        <FormItem name="creditAccount" label="Credit account" rules={[{ required: true }]} className="w-64">
+          <Select placeholder="Select account" options={accountOptions} />
+        </FormItem>
+        <FormItem name="amount" label="Amount (INR)" rules={[{ required: true }]}>
+          <InputNumber min={0.01} step={0.01} />
+        </FormItem>
+        <Button variant="primary" type="submit" icon={<Plus className="size-4" />} disabled={shell.busy || !companyId}>
+          Create draft journal
+        </Button>
+      </Form>
+      <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
         Maker-checker workflow is enforced by the API: the submitter cannot approve their own journal.
-      </Typography.Paragraph>
+      </p>
     </Panel>
 
     <Panel id="journals-list" title="Recent journals" description="Draft → submitted → independently approved → posted"
-      aside={<Space>
-        <Tag>{journals.length} total</Tag>
+      aside={<>
+        <Badge>{journals.length} total</Badge>
         <ExportBar printId="journals-list" filename="journals" rows={journals}
           columns={[
             { header: 'Journal', value: j => `JE-${String(j.id).padStart(5, '0')}` },
@@ -141,16 +132,15 @@ export default function JournalsView({ companyId, accounts, journals, trial, deb
             { header: 'Description', value: j => j.description },
             { header: 'Status', value: j => j.status },
           ]} />
-      </Space>}>
-      <ProTable<Journal> rowKey="id" columns={journalColumns} dataSource={journals}
-        search={false} options={false} toolBarRender={false} cardProps={false}
+      </>}>
+      <Table<Journal> rowKey="id" columns={journalColumns} dataSource={journals}
         pagination={{ pageSize: 10, hideOnSinglePage: true }}
         locale={{ emptyText: 'No journals yet. Create one above.' }} />
     </Panel>
 
     <Panel id="journals-trial" title="Trial balance" description="Posted transactions only · current calendar year to date"
-      aside={<Space>
-        <Tag>INR</Tag>
+      aside={<>
+        <Badge>INR</Badge>
         <ExportBar printId="journals-trial" filename="trial-balance" rows={trial}
           columns={[
             { header: 'Code', value: r => r.code },
@@ -160,15 +150,14 @@ export default function JournalsView({ companyId, accounts, journals, trial, deb
             { header: 'Debits', value: r => r.debitTotal },
             { header: 'Credits', value: r => r.creditTotal },
           ]} />
-      </Space>}>
-      <ProTable<TrialRow> rowKey="accountId" columns={trialColumns} dataSource={trial}
-        search={false} options={false} toolBarRender={false} cardProps={false}
+      </>}>
+      <Table<TrialRow> rowKey="accountId" columns={trialColumns} dataSource={trial}
         pagination={{ pageSize: 10, hideOnSinglePage: true }}
         locale={{ emptyText: 'Post a journal to see the trial balance.' }}
         summary={() => trial.length ? <Table.Summary.Row>
-          <Table.Summary.Cell index={0} colSpan={4}><Typography.Text strong>Total</Typography.Text></Table.Summary.Cell>
-          <Table.Summary.Cell index={4} align="right"><Typography.Text strong>{money(debits)}</Typography.Text></Table.Summary.Cell>
-          <Table.Summary.Cell index={5} align="right"><Typography.Text strong>{money(credits)}</Typography.Text></Table.Summary.Cell>
+          <Table.Summary.Cell index={0} colSpan={4}><strong>Total</strong></Table.Summary.Cell>
+          <Table.Summary.Cell index={4} align="right"><strong>{money(debits)}</strong></Table.Summary.Cell>
+          <Table.Summary.Cell index={5} align="right"><strong>{money(credits)}</strong></Table.Summary.Cell>
         </Table.Summary.Row> : null} />
     </Panel>
   </>;

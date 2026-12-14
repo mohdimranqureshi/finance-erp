@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, App, Button, Checkbox, Form, Input, Select, Space, Tag, Typography } from 'antd';
-import { CheckOutlined, PushpinFilled, PushpinOutlined, SearchOutlined } from '@ant-design/icons';
-import { ProTable } from '@ant-design/pro-components';
-import type { ProColumns } from '@ant-design/pro-components';
+import { Check, Pin, Search } from 'lucide-react';
 import { api, money } from '../api';
-import { Panel } from '../ui';
+import { Alert, Badge, Button, Checkbox, Code, FormItem, Input, Muted, Panel, Select, Table, useConfirm } from '../components/ui';
+import type { Column } from '../components/ui';
 import type { Shell } from '../types';
 
 type CloseStatus = 'CLEAN' | 'ATTENTION' | 'BLOCKED';
@@ -28,10 +26,7 @@ const STATUS_COLOR: Record<CloseStatus, string> = { CLEAN: 'success', ATTENTION:
 const keyOf = (a: { companyId: number; journalId: number }) => `${a.companyId}:${a.journalId}`;
 
 export default function ClientsView({ shell, onOpenCompany }: { shell: Shell; onOpenCompany: (companyId: number) => void }) {
-  const { modal } = App.useApp();
-  const confirm = (content: string) => new Promise<boolean>(resolve => {
-    modal.confirm({ title: content, onOk: () => resolve(true), onCancel: () => resolve(false) });
-  });
+  const confirm = useConfirm();
   const [clients, setClients] = useState<Client[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [approvalTotal, setApprovalTotal] = useState(0);
@@ -79,33 +74,33 @@ export default function ClientsView({ shell, onOpenCompany }: { shell: Shell; on
     shell.notify(`Approved ${res.approved} journal${res.approved === 1 ? '' : 's'}${res.failed ? `; ${res.failed} could not be approved (see below)` : ''}.`);
   });
 
-  const clientColumns: ProColumns<Client>[] = [
+  const clientColumns: Column<Client>[] = [
     {
       title: 'Client', key: 'client',
-      render: (_, c) => <Space direction="vertical" size={0}>
-        <span>{c.name}{c.label && <> <Tag>{c.label}</Tag></>}</span>
-        <Typography.Text type="secondary" code>{c.gstin || 'No GSTIN'} · {c.role}</Typography.Text>
-      </Space>,
+      render: (_, c) => <div className="flex flex-col items-start gap-0.5">
+        <span>{c.name}{c.label && <> <Badge>{c.label}</Badge></>}</span>
+        <Code>{c.gstin || 'No GSTIN'} · {c.role}</Code>
+      </div>,
     },
     {
       title: 'Status', key: 'status',
-      render: (_, c) => <Tag color={STATUS_COLOR[c.closeStatus]}>
+      render: (_, c) => <Badge color={STATUS_COLOR[c.closeStatus]}>
         {c.closeStatus === 'ATTENTION' ? 'Attention' : c.closeStatus === 'BLOCKED' ? 'Blocked' : 'Clean'}
-      </Tag>,
+      </Badge>,
     },
     {
       title: 'Why', key: 'why',
       render: (_, c) => c.closeReasons.length
-        ? <Typography.Text>{c.closeReasons.join(' · ')}</Typography.Text>
-        : <Typography.Text type="secondary">Nothing outstanding</Typography.Text>,
+        ? <span>{c.closeReasons.join(' · ')}</span>
+        : <Muted>Nothing outstanding</Muted>,
     },
     { title: 'Awaiting me', key: 'awaiting', align: 'right', render: (_, c) => c.metrics.approvableByMe },
     { title: 'Submitted', key: 'submitted', align: 'right', render: (_, c) => c.metrics.submittedJournals },
     {
       title: 'GSTR-2B', key: 'gstr2b',
       render: (_, c) => c.metrics.gstr2b
-        ? <Typography.Text>{c.metrics.gstr2b.returnPeriod}: {c.metrics.gstr2b.openExceptions} open · {money(c.metrics.gstr2b.itcAtRisk)} at risk</Typography.Text>
-        : <Typography.Text type="secondary">Not imported</Typography.Text>,
+        ? <span>{c.metrics.gstr2b.returnPeriod}: {c.metrics.gstr2b.openExceptions} open · {money(c.metrics.gstr2b.itcAtRisk)} at risk</span>
+        : <Muted>Not imported</Muted>,
     },
     {
       title: 'Overdue', key: 'overdue', align: 'right',
@@ -113,20 +108,29 @@ export default function ClientsView({ shell, onOpenCompany }: { shell: Shell; on
     },
     {
       title: 'Action', key: 'action',
-      render: (_, c) => <Space>
-        <Button size="small" type="primary" onClick={() => onOpenCompany(c.companyId)}>Open</Button>
-        <Button size="small" disabled={shell.busy} aria-label={c.pinned ? 'Unpin client' : 'Pin client'}
-          icon={c.pinned ? <PushpinFilled /> : <PushpinOutlined />} onClick={() => togglePin(c)} />
-      </Space>,
+      render: (_, c) => <div className="flex items-center gap-2">
+        <Button size="sm" variant="primary" onClick={() => onOpenCompany(c.companyId)}>Open</Button>
+        <Button size="sm" disabled={shell.busy} aria-label={c.pinned ? 'Unpin client' : 'Pin client'}
+          icon={c.pinned ? <Pin className="size-4 fill-current" /> : <Pin className="size-4" />} onClick={() => togglePin(c)} />
+      </div>,
     },
   ];
 
-  const approvalColumns: ProColumns<Approval>[] = [
+  const approvalColumns: Column<Approval>[] = [
+    {
+      key: 'select',
+      title: <Checkbox checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(approvals.map(keyOf)))}>
+        <span className="sr-only">Select all</span>
+      </Checkbox>,
+      render: (_, a) => <Checkbox checked={selected.has(keyOf(a))} onChange={() => toggle(a)}>
+        <span className="sr-only">Select journal {a.journalId}</span>
+      </Checkbox>,
+    },
     { title: 'Client', dataIndex: 'companyName' },
     { title: 'Date', dataIndex: 'journalDate' },
     {
       title: 'Description', key: 'description',
-      render: (_, a) => <>{a.description}{!a.periodOpen && <> <Tag color="warning">Period closed</Tag></>}</>,
+      render: (_, a) => <>{a.description}{!a.periodOpen && <> <Badge color="warning">Period closed</Badge></>}</>,
     },
     { title: 'Amount', key: 'amount', align: 'right', render: (_, a) => money(a.totalDebit) },
     { title: 'Submitted by', key: 'submittedBy', render: (_, a) => a.submittedBy || '—' },
@@ -134,50 +138,39 @@ export default function ClientsView({ shell, onOpenCompany }: { shell: Shell; on
   ];
 
   return <>
-    <Panel title="Clients" aside={<Tag>{clients.length} clients · {counts.blocked} blocked · {counts.attention} need attention</Tag>}
+    <Panel title="Clients" aside={<Badge>{clients.length} clients · {counts.blocked} blocked · {counts.attention} need attention</Badge>}
       description="Every company you are a member of, with what is holding up its close. Open a client to work in it.">
-      <Form layout="inline" onFinish={() => undefined} style={{ marginBlockEnd: 16 }}>
-        <Form.Item label="Search">
-          <Input prefix={<SearchOutlined />} value={search} onChange={e => setSearch(e.target.value)}
+      <div className="mb-4 flex flex-wrap items-end gap-4">
+        <FormItem label="Search">
+          <Input prefix={<Search />} value={search} onChange={setSearch} size="sm"
             placeholder="Name, GSTIN or label" maxLength={100} />
-        </Form.Item>
-        <Form.Item label="Status">
-          <Select value={status} onChange={setStatus} style={{ minWidth: 160 }} options={[
-            { value: '', label: 'All' },
+        </FormItem>
+        <FormItem label="Status">
+          <Select value={status} onChange={v => setStatus(v ?? '')} size="sm" className="min-w-40" placeholder="All" allowClear options={[
             { value: 'BLOCKED', label: 'Blocked' },
             { value: 'ATTENTION', label: 'Needs attention' },
             { value: 'CLEAN', label: 'Clean' },
           ]} />
-        </Form.Item>
-      </Form>
-      <ProTable<Client> rowKey="companyId" columns={clientColumns} dataSource={clients}
-        search={false} options={false} toolBarRender={false} cardProps={false}
+        </FormItem>
+      </div>
+      <Table<Client> rowKey="companyId" columns={clientColumns} dataSource={clients}
         pagination={{ pageSize: 10, hideOnSinglePage: true }}
         locale={{ emptyText: 'No clients match.' }} />
     </Panel>
 
-    <Panel title="Approval queue" aside={<Tag>{approvalTotal} waiting{approvalTotal > approvals.length ? ` · showing ${approvals.length}` : ''}</Tag>}
+    <Panel title="Approval queue" aside={<Badge>{approvalTotal} waiting{approvalTotal > approvals.length ? ` · showing ${approvals.length}` : ''}</Badge>}
       description="Submitted journals across your clients that you are allowed to approve. You can never approve your own submission unless that company has enabled it.">
-      <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-        <Button type="primary" icon={<CheckOutlined />} disabled={shell.busy || !selected.size} onClick={bulkApprove}>
+      <div className="space-y-4">
+        <Button variant="primary" icon={<Check className="size-4" />} disabled={shell.busy || !selected.size} onClick={bulkApprove}>
           Approve selected ({selected.size})
         </Button>
-        <ProTable<Approval> rowKey={keyOf} columns={approvalColumns} dataSource={approvals}
-          search={false} options={false} toolBarRender={false} cardProps={false}
+        <Table<Approval> rowKey={keyOf} columns={approvalColumns} dataSource={approvals}
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
-          locale={{ emptyText: 'Nothing is waiting for your approval.' }}
-          rowSelection={{
-            selectedRowKeys: [...selected],
-            onSelect: a => toggle(a),
-            columnTitle: <Checkbox aria-label="Select all" checked={allSelected}
-              indeterminate={!allSelected && selected.size > 0}
-              onChange={() => setSelected(allSelected ? new Set() : new Set(approvals.map(keyOf)))} />,
-          }}
-          tableAlertRender={false} />
-        {failures.length > 0 && <Alert type="error" showIcon
+          locale={{ emptyText: 'Nothing is waiting for your approval.' }} />
+        {failures.length > 0 && <Alert type="error"
           message={`${failures.length} journal${failures.length === 1 ? '' : 's'} could not be approved:`}
           description={<ul>{failures.map(f => <li key={keyOf(f)}>Journal {f.journalId} (company {f.companyId}): {f.error}</li>)}</ul>} />}
-      </Space>
+      </div>
     </Panel>
   </>;
 }

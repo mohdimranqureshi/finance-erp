@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Avatar, Badge, Button, Card, Empty, Flex, Form, Input, Radio, Select, Space, Spin, Table, Tag, Typography } from 'antd';
-import { CheckOutlined, CloseOutlined, FileSearchOutlined, RobotOutlined, SendOutlined } from '@ant-design/icons';
+import type { ReactNode } from 'react';
+import { Bot, Check, FileSearch, Send, X } from 'lucide-react';
 import { api, money } from './api';
 import { useToastFeed } from './toast';
-import { Panel } from './ui';
+import { Alert, Badge, Button, Code, DateInput, Empty, FormItem, Input, Muted, Panel, RadioGroup, Select, Spinner, Table, TextArea } from './components/ui';
 import AiInsights, { FigureList, type Figure } from './AiInsights';
 
 type Issue = { code: string; message: string };
@@ -23,6 +23,9 @@ const MODES: Record<Mode, { label: string; placeholder: string }> = {
 const SUGGESTIONS = ['What is our profit this financial year?', 'Which customers are overdue the most?', 'How much GST do we owe this period?', 'What are our biggest expenses?'];
 
 const post = <T,>(url: string, body?: unknown) => api<T>(url, { method: 'POST', body: JSON.stringify(body ?? {}) });
+
+const Box = ({ className = '', children }: { className?: string; children: ReactNode }) =>
+  <div className={`rounded-2xl border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-white/[0.03] ${className}`}>{children}</div>;
 
 export default function AiWorkspace({ companyId, onChanged, compact = false, onOpenFull }: { companyId: number; onChanged: () => Promise<void>; compact?: boolean; onOpenFull?: () => void }) {
   const base = `/api/v1/companies/${companyId}`;
@@ -87,94 +90,96 @@ export default function AiWorkspace({ companyId, onChanged, compact = false, onO
     const f = fix[p.id] || {};
     const codes = p.blockers.map(b => b.code);
     const doc = p.kind !== 'JOURNAL_DRAFT', sale = p.kind === 'SALES_EXTRACTION';
-    return <Card key={p.id} size="small" style={{ marginBlockEnd: 12 }}>
-      <Space direction="vertical" size={8} style={{ width: '100%' }}>
-        <Space wrap>
-          <strong>{sale ? 'Sales invoice' : p.kind === 'BILL_EXTRACTION' ? `Purchase bill ${p.payload.vendorInvoiceNumber || '(no number)'}` : `Journal: ${p.payload.description}`}</strong>
-          {p.confidence != null && <Tag>confidence {Math.round(Number(p.confidence) * 100)}%</Tag>}
-        </Space>
-        {doc && <Typography.Text>{(sale ? p.payload.customerName : p.payload.vendorName) || (sale ? 'Unknown customer' : 'Unknown vendor')} · {(sale ? p.payload.invoiceDate : p.payload.billDate) || 'no date'} · computed total {money(p.payload.computedTotal)}{p.payload.tdsSection ? ` · TDS ${p.payload.tdsSection} @ ${p.payload.tdsRate}% (verify)` : ''}</Typography.Text>}
-        <Table size="small" pagination={false} rowKey={(_, i) => String(i)} dataSource={p.payload.lines} scroll={{ x: 'max-content' }}
-          columns={doc ? [
-            { title: 'Description', dataIndex: 'description' },
-            { title: 'HSN/SAC', dataIndex: 'hsnSac', render: (v: string) => <Typography.Text code>{v}</Typography.Text> },
-            { title: 'Qty', dataIndex: 'quantity', align: 'right' },
-            { title: 'Price', dataIndex: 'unitPrice', align: 'right', render: (v: number) => money(v) },
-            { title: 'GST %', dataIndex: 'gstRate', align: 'right' },
-          ] : [
-            { title: 'Account', key: 'account', render: (_: unknown, l: any) => `${l.accountCode} — ${l.accountName}` },
-            { title: 'Debit', dataIndex: 'debit', align: 'right', render: (v: number) => money(v) },
-            { title: 'Credit', dataIndex: 'credit', align: 'right', render: (v: number) => money(v) },
-          ]} />
-        {p.warnings.map((w, i) => <Typography.Text key={i} type="secondary">Check: {w.message}</Typography.Text>)}
-        {p.blockers.map((b, i) => <Typography.Text key={i} type="secondary"><strong>Fix: </strong>{b.message}</Typography.Text>)}
-        <Form layout="inline" style={{ rowGap: 8 }}>
-          {codes.includes('VENDOR') && <Form.Item label="Vendor"><Select value={f.vendorId || undefined} placeholder="Select" style={{ minWidth: 180 }} onChange={v => setFixField(p.id, { vendorId: v })} options={vendors.map(v => ({ value: String(v.id), label: v.name }))} /></Form.Item>}
-          {codes.includes('CUSTOMER') && <Form.Item label="Customer"><Select value={f.vendorId || undefined} placeholder="Select" style={{ minWidth: 180 }} onChange={v => setFixField(p.id, { vendorId: v })} options={customers.map(v => ({ value: String(v.id), label: v.name }))} /></Form.Item>}
-          {codes.includes('INVOICE_NUMBER') && <Form.Item label="Invoice number"><Input value={f.number || ''} onChange={e => setFixField(p.id, { number: e.target.value })} /></Form.Item>}
-          {codes.includes('INVOICE_DATE') && <Form.Item label="Invoice date"><Input type="date" value={f.date || ''} onChange={e => setFixField(p.id, { date: e.target.value })} /></Form.Item>}
-          <Form.Item><Space>
-            <Button type="primary" icon={<CheckOutlined />} disabled={busy} onClick={() => accept(p)}>Accept as draft</Button>
-            <Button icon={<CloseOutlined />} disabled={busy} onClick={() => reject(p)}>Reject</Button>
-          </Space></Form.Item>
-        </Form>
-      </Space>
-    </Card>;
+    return <Box key={p.id} className="mb-3 space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <strong className="text-gray-800 dark:text-white/90">{sale ? 'Sales invoice' : p.kind === 'BILL_EXTRACTION' ? `Purchase bill ${p.payload.vendorInvoiceNumber || '(no number)'}` : `Journal: ${p.payload.description}`}</strong>
+        {p.confidence != null && <Badge>confidence {Math.round(Number(p.confidence) * 100)}%</Badge>}
+      </div>
+      {doc && <p className="text-gray-700 dark:text-gray-400">{(sale ? p.payload.customerName : p.payload.vendorName) || (sale ? 'Unknown customer' : 'Unknown vendor')} · {(sale ? p.payload.invoiceDate : p.payload.billDate) || 'no date'} · computed total {money(p.payload.computedTotal)}{p.payload.tdsSection ? ` · TDS ${p.payload.tdsSection} @ ${p.payload.tdsRate}% (verify)` : ''}</p>}
+      <Table size="small" pagination={false} rowKey={(_, i) => String(i)} dataSource={p.payload.lines}
+        columns={doc ? [
+          { title: 'Description', dataIndex: 'description' },
+          { title: 'HSN/SAC', dataIndex: 'hsnSac', render: (v: string) => <Code>{v}</Code> },
+          { title: 'Qty', dataIndex: 'quantity', align: 'right' },
+          { title: 'Price', dataIndex: 'unitPrice', align: 'right', render: (v: number) => money(v) },
+          { title: 'GST %', dataIndex: 'gstRate', align: 'right' },
+        ] : [
+          { title: 'Account', key: 'account', render: (_: unknown, l: any) => `${l.accountCode} — ${l.accountName}` },
+          { title: 'Debit', dataIndex: 'debit', align: 'right', render: (v: number) => money(v) },
+          { title: 'Credit', dataIndex: 'credit', align: 'right', render: (v: number) => money(v) },
+        ]} />
+      {p.warnings.map((w, i) => <Muted key={i} className="block">Check: {w.message}</Muted>)}
+      {p.blockers.map((b, i) => <Muted key={i} className="block"><strong>Fix: </strong>{b.message}</Muted>)}
+      <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+        {codes.includes('VENDOR') && <FormItem label="Vendor"><Select value={f.vendorId || undefined} placeholder="Select" className="min-w-44" onChange={v => setFixField(p.id, { vendorId: v })} options={vendors.map(v => ({ value: String(v.id), label: v.name }))} /></FormItem>}
+        {codes.includes('CUSTOMER') && <FormItem label="Customer"><Select value={f.vendorId || undefined} placeholder="Select" className="min-w-44" onChange={v => setFixField(p.id, { vendorId: v })} options={customers.map(v => ({ value: String(v.id), label: v.name }))} /></FormItem>}
+        {codes.includes('INVOICE_NUMBER') && <FormItem label="Invoice number"><Input value={f.number || ''} onChange={v => setFixField(p.id, { number: v })} /></FormItem>}
+        {codes.includes('INVOICE_DATE') && <FormItem label="Invoice date"><DateInput value={f.date || ''} onChange={v => setFixField(p.id, { date: v })} /></FormItem>}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="primary" icon={<Check className="size-4" />} disabled={busy} onClick={() => accept(p)}>Accept as draft</Button>
+          <Button icon={<X className="size-4" />} disabled={busy} onClick={() => reject(p)}>Reject</Button>
+        </div>
+      </div>
+    </Box>;
   };
 
   useToastFeed(error, message);
   return <>
-    {status && !status.enabled && <Alert type="warning" showIcon icon={<RobotOutlined />} style={{ marginBlockEnd: 14 }} message={`AI provider not configured. ${status.message}`} />}
+    {status && !status.enabled && <Alert type="warning" icon={<Bot className="size-5 text-warning-500" />} className="mb-3.5" message={`AI provider not configured. ${status.message}`} />}
 
-    <Panel title={<Space><Avatar icon={<RobotOutlined />} />Finora AI assistant</Space>}>
-      <Space direction="vertical" size={12} style={{ width: '100%' }}>
-        <Typography.Text type="secondary">{status?.enabled ? `Model ${status.model}. ` : ''}Answers come only from this company's P&amp;L, balance sheet, GST and open items. AI proposes; people approve.</Typography.Text>
-        <div style={{ maxHeight: compact ? 360 : 520, overflowY: 'auto' }}>
-          {!messages.length && <Empty image={<RobotOutlined style={{ fontSize: 30 }} />} description={<Space direction="vertical" size={4}>
-            <Typography.Title level={5} style={{ margin: 0 }}>What would you like to know?</Typography.Title>
-            <Typography.Text type="secondary">Ask about your numbers, draft a journal from plain words, or capture a vendor bill.</Typography.Text>
-          </Space>}>
-            <Flex vertical gap={8} align="center">{SUGGESTIONS.map(s => <Button key={s} disabled={busy || !status?.enabled} onClick={() => send(s)}>{s}</Button>)}</Flex>
-          </Empty>}
-          <Flex vertical gap={8}>
-            {messages.map((m, i) => <Flex key={i} justify={m.role === 'user' ? 'flex-end' : 'flex-start'}>
-              <Card size="small" style={{ maxWidth: '92%' }}>
-                <Space direction="vertical" size={6} style={{ width: '100%' }}>
-                  {m.error ? <Alert type="error" showIcon message={m.text} />
-                    : m.pending ? <Space><Spin size="small" /><Typography.Text type="secondary">{m.text}</Typography.Text></Space>
-                    : <Typography.Text style={{ whiteSpace: 'pre-wrap' }}>{m.text}</Typography.Text>}
-                  {m.figures && m.figures.length > 0 && <FigureList figures={m.figures} basis={m.basis} base={base} />}
-                  {m.notice && <Typography.Text type="secondary">{m.notice}</Typography.Text>}
-                  {m.findings && m.findings.length > 0 && <Table size="small" pagination={false} rowKey="code" dataSource={m.findings} scroll={{ x: 'max-content' }} columns={[
-                    { title: 'Severity', dataIndex: 'severity', render: (v: string) => <Tag>{v}</Tag> },
-                    { title: 'Finding', dataIndex: 'title' },
-                    { title: 'Detail', dataIndex: 'detail' },
-                    { title: 'Items', dataIndex: 'count', align: 'right' },
-                  ]} />}
-                </Space>
-              </Card>
-            </Flex>)}
-          </Flex>
+    <Panel title={<><span className="flex size-8 items-center justify-center rounded-full bg-brand-500 text-white"><Bot className="size-4" /></span>Finora AI assistant</>}>
+      <div className="space-y-3">
+        <Muted className="block">{status?.enabled ? `Model ${status.model}. ` : ''}Answers come only from this company's P&amp;L, balance sheet, GST and open items. AI proposes; people approve.</Muted>
+        <div className={`${compact ? 'max-h-[360px]' : 'max-h-[520px]'} overflow-y-auto`}>
+          {!messages.length && <div className="flex flex-col items-center gap-2 py-8 text-center">
+            <Bot className="size-8 text-gray-300 dark:text-gray-600" />
+            <div className="space-y-1">
+              <h5 className="text-base font-medium text-gray-800 dark:text-white/90">What would you like to know?</h5>
+              <Muted className="block">Ask about your numbers, draft a journal from plain words, or capture a vendor bill.</Muted>
+            </div>
+            <div className="mt-2 flex flex-col items-center gap-2">{SUGGESTIONS.map(s => <Button key={s} disabled={busy || !status?.enabled} onClick={() => send(s)}>{s}</Button>)}</div>
+          </div>}
+          <div className="flex flex-col gap-2">
+            {messages.map((m, i) => <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+              <Box className="max-w-[92%] space-y-1.5">
+                {m.error ? <Alert type="error" message={m.text} />
+                  : m.pending ? <div className="flex items-center gap-2"><Spinner className="size-4" /><Muted>{m.text}</Muted></div>
+                  : <p className="whitespace-pre-wrap text-gray-700 dark:text-gray-300">{m.text}</p>}
+                {m.figures && m.figures.length > 0 && <FigureList figures={m.figures} basis={m.basis} base={base} />}
+                {m.notice && <Muted className="block">{m.notice}</Muted>}
+                {m.findings && m.findings.length > 0 && <Table size="small" pagination={false} rowKey="code" dataSource={m.findings} columns={[
+                  { title: 'Severity', dataIndex: 'severity', render: (v: string) => <Badge>{v}</Badge> },
+                  { title: 'Finding', dataIndex: 'title' },
+                  { title: 'Detail', dataIndex: 'detail' },
+                  { title: 'Items', dataIndex: 'count', align: 'right' },
+                ]} />}
+              </Box>
+            </div>)}
+          </div>
           <div ref={threadEnd} />
         </div>
-        <Flex wrap="wrap" gap={8} justify="space-between">
-          <Radio.Group optionType="button" buttonStyle="solid" size={compact ? 'small' : 'middle'} value={mode} onChange={e => setMode(e.target.value)}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <RadioGroup size={compact ? 'sm' : 'md'} value={mode} onChange={setMode}
             options={(Object.keys(MODES) as Mode[]).map(k => ({ value: k, label: MODES[k].label }))} />
-          <Button size={compact ? 'small' : 'middle'} icon={<FileSearchOutlined />} disabled={busy} onClick={closeReview}>Run close review</Button>
-        </Flex>
-        <Flex gap={8} align="flex-end">
-          <Input.TextArea value={input} rows={mode === 'bill' ? 4 : 1} maxLength={mode === 'ask' ? 500 : mode === 'journal' ? 1000 : 20000} placeholder={MODES[mode].placeholder} disabled={!status?.enabled}
-            onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && mode !== 'bill') { e.preventDefault(); send(); } }} />
-          <Button type="primary" icon={<SendOutlined />} disabled={busy || !input.trim() || !status?.enabled} onClick={() => send()}>Send</Button>
-        </Flex>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>Each message is answered independently from your current books; earlier messages are not remembered. GSTIN, HSN/SAC, GST slabs, duplicates and totals are validated by the server.</Typography.Text>
-      </Space>
+          <Button size={compact ? 'sm' : 'md'} icon={<FileSearch className="size-4" />} disabled={busy} onClick={closeReview}>Run close review</Button>
+        </div>
+        <div className="flex items-end gap-2">
+          <div className="min-w-0 flex-1" onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && mode !== 'bill') { e.preventDefault(); send(); } }}>
+            <TextArea value={input} rows={mode === 'bill' ? 4 : 1} maxLength={mode === 'ask' ? 500 : mode === 'journal' ? 1000 : 20000} placeholder={MODES[mode].placeholder} disabled={!status?.enabled}
+              onChange={setInput} />
+          </div>
+          <Button variant="primary" icon={<Send className="size-4" />} disabled={busy || !input.trim() || !status?.enabled} onClick={() => send()}>Send</Button>
+        </div>
+        <Muted className="block text-xs">Each message is answered independently from your current books; earlier messages are not remembered. GSTIN, HSN/SAC, GST slabs, duplicates and totals are validated by the server.</Muted>
+      </div>
     </Panel>
 
-    {compact ? (proposals.length > 0 && <Alert type="info" showIcon style={{ marginBlockStart: 16 }} message={`${proposals.length} AI proposal${proposals.length > 1 ? 's' : ''} awaiting your review`}
-      action={<Button size="small" onClick={onOpenFull}>Review</Button>} />)
-      : <Panel title="Awaiting your review" description="Accepting creates a DRAFT; a different person must still approve it" aside={<Badge count={proposals.length} showZero />}>
-        {proposals.map(card)}{!proposals.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No pending AI proposals." />}
+    {compact ? (proposals.length > 0 && <Alert type="info" className="mt-4" message={<div className="flex flex-wrap items-center justify-between gap-3">
+      <span>{`${proposals.length} AI proposal${proposals.length > 1 ? 's' : ''} awaiting your review`}</span>
+      <Button size="sm" onClick={onOpenFull}>Review</Button>
+    </div>} />)
+      : <Panel title="Awaiting your review" description="Accepting creates a DRAFT; a different person must still approve it" aside={<Badge color="primary">{proposals.length}</Badge>}>
+        {proposals.map(card)}{!proposals.length && <Empty description="No pending AI proposals." />}
       </Panel>}
 
     {!compact && <AiInsights companyId={companyId} enabled={!!status?.enabled} onProposals={load} />}

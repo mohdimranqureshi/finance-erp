@@ -1,9 +1,7 @@
 import { useState } from 'react';
-import dayjs from 'dayjs';
-import { Button, DatePicker, Form, Select, Space, Table, Tag, Typography } from 'antd';
-import { BarChartOutlined, BookOutlined } from '@ant-design/icons';
+import { BarChart3, BookOpen } from 'lucide-react';
 import { api, money } from '../api';
-import { Panel } from '../ui';
+import { Badge, Button, Code, DateInput, Form, FormItem, Muted, Panel, Select, Table, useForm } from '../components/ui';
 import { ExportBar } from '../exporters';
 import type { Account, Shell } from '../types';
 
@@ -37,10 +35,11 @@ export default function ReportsView({ companyId, accounts, shell }: {
   companyId: number | ''; accounts: Account[]; shell: Shell;
 }) {
   const thisFy = financialYear();
-  const [from, setFrom] = useState(thisFy.from);
-  const [to, setTo] = useState(iso(new Date()));
-  const [accountId, setAccountId] = useState('');
-  const [periodForm] = Form.useForm();
+  const periodForm = useForm<{ from: string; to: string }>({ from: thisFy.from, to: iso(new Date()) });
+  const ledgerForm = useForm<{ accountId: number }>();
+  const from = periodForm.values.from ?? '';
+  const to = periodForm.values.to ?? '';
+  const accountId = ledgerForm.values.accountId === undefined ? '' : String(ledgerForm.values.accountId);
   const [pnl, setPnl] = useState<Pnl | null>(null);
   const [trial, setTrial] = useState<TrialRow[] | null>(null);
   const [ledger, setLedger] = useState<Ledger | null>(null);
@@ -69,14 +68,7 @@ export default function ReportsView({ companyId, accounts, shell }: {
     setLedger(await api<Ledger>(`${base}/ledger?accountId=${accountId}&${range}`));
   });
 
-  const preset = (next: { from: string; to: string }) => {
-    setFrom(next.from); setTo(next.to);
-    periodForm.setFieldsValue({ from: next.from, to: next.to });
-  };
-  const dateItem = {
-    getValueProps: (v?: string) => ({ value: v ? dayjs(v) : null }),
-    normalize: (v?: dayjs.Dayjs | null) => (v ? v.format('YYYY-MM-DD') : ''),
-  };
+  const preset = (next: { from: string; to: string }) => periodForm.setFieldsValue({ from: next.from, to: next.to });
   const now = new Date();
   const presets = [
     { label: 'This month', from: iso(new Date(now.getFullYear(), now.getMonth(), 1)), to: iso(now) },
@@ -92,37 +84,26 @@ export default function ReportsView({ companyId, accounts, shell }: {
     <Panel
       title="Reporting period"
       description="Every report below covers posted journals only, between and including these dates."
-      aside={<Tag>Posted only</Tag>}>
-      <Form form={periodForm} layout="inline" initialValues={{ from, to }}
-        onValuesChange={(c: { from?: string; to?: string }) => {
-          if (c.from !== undefined) setFrom(c.from);
-          if (c.to !== undefined) setTo(c.to);
-        }}
-        onFinish={() => { runStatements(); }}>
-        <Form.Item label="From" name="from" rules={[{ required: true }]} {...dateItem}>
-          <DatePicker allowClear={false} />
-        </Form.Item>
-        <Form.Item label="To" name="to" rules={[{ required: true }]} {...dateItem}>
-          <DatePicker allowClear={false} />
-        </Form.Item>
-        <Form.Item>
-          <Button type="primary" htmlType="submit" icon={<BarChartOutlined />}
-            disabled={shell.busy || !companyId}>Run profit &amp; loss</Button>
-        </Form.Item>
+      aside={<Badge>Posted only</Badge>}>
+      <Form form={periodForm} onFinish={() => { runStatements(); }} layout="inline">
+        <FormItem label="From" name="from" rules={[{ required: true }]}><DateInput /></FormItem>
+        <FormItem label="To" name="to" rules={[{ required: true }]}><DateInput /></FormItem>
+        <Button variant="primary" type="submit" icon={<BarChart3 className="size-4" />}
+          disabled={shell.busy || !companyId}>Run profit &amp; loss</Button>
       </Form>
-      <Space wrap style={{ marginBlockStart: 12 }}>
-        {presets.map(p => <Button key={p.label} size="small" onClick={() => preset(p)}>{p.label}</Button>)}
-      </Space>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {presets.map(p => <Button key={p.label} size="sm" onClick={() => preset(p)}>{p.label}</Button>)}
+      </div>
     </Panel>
 
     {pnl && <Panel
       id="report-pnl"
       title="Profit and loss"
       description={`${pnl.from} to ${pnl.to}`}
-      aside={<Space>
-        <Tag color={Number(pnl.netProfit) >= 0 ? 'green' : 'red'}>
+      aside={<>
+        <Badge color={Number(pnl.netProfit) >= 0 ? 'green' : 'red'}>
           {Number(pnl.netProfit) >= 0 ? 'Profit' : 'Loss'} {money(Math.abs(Number(pnl.netProfit)))}
-        </Tag>
+        </Badge>
         <ExportBar printId="report-pnl" filename={`profit-and-loss-${pnl.from}-to-${pnl.to}`}
           rows={[...pnl.income.map(r => ({ ...r, group: 'Income' })),
           ...pnl.expenses.map(r => ({ ...r, group: 'Expense' }))]}
@@ -132,13 +113,13 @@ export default function ReportsView({ companyId, accounts, shell }: {
             { header: 'Account', value: r => r.name },
             { header: 'Amount', value: r => r.amount },
           ]} />
-      </Space>}>
+      </>}>
       <Table<PnlRow> size="small" rowKey="key" pagination={false}
         locale={{ emptyText: 'No posted income or expense entries in this period.' }}
         dataSource={[...pnl.income.map(r => ({ ...r, key: `i${r.accountId}`, expense: false })),
         ...pnl.expenses.map(r => ({ ...r, key: `e${r.accountId}`, expense: true }))]}
         columns={[
-          { title: 'Code', dataIndex: 'code', render: (v: string) => <Typography.Text code>{v}</Typography.Text> },
+          { title: 'Code', dataIndex: 'code', render: (v: string) => <Code>{v}</Code> },
           { title: 'Account', dataIndex: 'name' },
           { title: 'Amount', dataIndex: 'amount', align: 'right',
             render: (_: number, r: PnlRow) => r.expense ? `(${money(r.amount)})` : money(r.amount) },
@@ -161,9 +142,9 @@ export default function ReportsView({ companyId, accounts, shell }: {
     </Panel>}
 
     {trial && <Panel id="report-trial" title="Trial balance" description={`${from} to ${to}`}
-      aside={<Space>
-        <Tag color={debitTotal === creditTotal ? 'green' : 'red'}>
-          {debitTotal === creditTotal ? 'Balanced' : 'Out of balance'}</Tag>
+      aside={<>
+        <Badge color={debitTotal === creditTotal ? 'green' : 'red'}>
+          {debitTotal === creditTotal ? 'Balanced' : 'Out of balance'}</Badge>
         <ExportBar printId="report-trial" filename={`trial-balance-${from}-to-${to}`} rows={trial}
           columns={[
             { header: 'Code', value: r => r.code },
@@ -173,15 +154,15 @@ export default function ReportsView({ companyId, accounts, shell }: {
             { header: 'Debits', value: r => r.debitTotal },
             { header: 'Credits', value: r => r.creditTotal },
           ]} />
-      </Space>}>
+      </>}>
       <Table<TrialRow> size="small" rowKey="accountId" pagination={false} dataSource={trial}
         locale={{ emptyText: 'Nothing posted in this period.' }}
         columns={[
-          { title: 'Code', dataIndex: 'code', render: (v: string) => <Typography.Text code>{v}</Typography.Text> },
+          { title: 'Code', dataIndex: 'code', render: (v: string) => <Code>{v}</Code> },
           { title: 'Account', dataIndex: 'name' },
           { title: 'Type', dataIndex: 'accountType' },
           { title: 'Last entry', dataIndex: 'lastEntryDate',
-            render: (v?: string | null) => v || <Typography.Text type="secondary">—</Typography.Text> },
+            render: (v?: string | null) => v || <Muted>—</Muted> },
           { title: 'Debits', dataIndex: 'debitTotal', align: 'right', render: (v: number) => money(Number(v)) },
           { title: 'Credits', dataIndex: 'creditTotal', align: 'right', render: (v: number) => money(Number(v)) },
         ]}
@@ -194,7 +175,7 @@ export default function ReportsView({ companyId, accounts, shell }: {
 
     <Panel
       id="report-ledger"
-      title={<Space><BookOutlined />      Account ledger</Space>}
+      title={<><BookOpen className="size-4" />Account ledger</>}
       description="Opening balance, every posted entry in the period, and the running balance for one account."
       aside={ledger ? <ExportBar printId="report-ledger"
         filename={`ledger-${ledger.code}-${ledger.from}-to-${ledger.to}`} rows={ledger.lines}
@@ -206,19 +187,16 @@ export default function ReportsView({ companyId, accounts, shell }: {
           { header: 'Credit', value: l => l.credit },
           { header: 'Balance', value: l => l.balance },
         ]} /> : undefined}>
-      <Form layout="inline" onFinish={() => { runLedger(); }}>
-        <Form.Item label="Account" name="accountId" rules={[{ required: true, message: 'Select an account' }]}>
-          <Select showSearch optionFilterProp="label" placeholder="Select account" style={{ minWidth: 280 }}
-            onChange={(v?: number) => setAccountId(v === undefined ? '' : String(v))}
+      <Form form={ledgerForm} layout="inline" onFinish={() => { runLedger(); }}>
+        <FormItem label="Account" name="accountId" rules={[{ required: true, message: 'Select an account' }]} className="w-72">
+          <Select placeholder="Select account"
             options={accounts.map(a => ({ value: a.id, label: `${a.code} — ${a.name}` }))} />
-        </Form.Item>
-        <Form.Item>
-          <Button type="primary" htmlType="submit" icon={<BookOutlined />}
-            disabled={shell.busy || !companyId}>Show ledger</Button>
-        </Form.Item>
+        </FormItem>
+        <Button variant="primary" type="submit" icon={<BookOpen className="size-4" />}
+          disabled={shell.busy || !companyId}>Show ledger</Button>
       </Form>
 
-      {ledger && <Table<LedgerRow> size="small" rowKey="key" pagination={false} style={{ marginBlockStart: 12 }}
+      {ledger && <Table<LedgerRow> size="small" rowKey="key" pagination={false} className="mt-3"
         dataSource={[
           { key: 'opening', opening: true, date: ledger.from, journalId: 0, description: '', debit: 0, credit: 0, balance: ledger.openingBalance },
           ...ledger.lines.map((l, i) => ({ ...l, key: `${l.journalId}-${i}`, opening: false })),
@@ -226,8 +204,8 @@ export default function ReportsView({ companyId, accounts, shell }: {
         columns={[
           { title: 'Date', dataIndex: 'date' },
           { title: 'Journal', dataIndex: 'journalId',
-            render: (v: number, r: LedgerRow) => r.opening ? <Typography.Text type="secondary">—</Typography.Text>
-              : <Typography.Text code>JE-{String(v).padStart(5, '0')}</Typography.Text> },
+            render: (v: number, r: LedgerRow) => r.opening ? <Muted>—</Muted>
+              : <Code>JE-{String(v).padStart(5, '0')}</Code> },
           { title: 'Narration',
             render: (_: unknown, r: LedgerRow) => r.opening ? <strong>Opening balance</strong> : (r.lineDescription || r.description) },
           { title: 'Debit', dataIndex: 'debit', align: 'right',
@@ -244,8 +222,8 @@ export default function ReportsView({ companyId, accounts, shell }: {
           <Table.Summary.Cell index={3} align="right">
             <strong>{sided(ledger.closingBalance, ledger.normalBalance)}</strong></Table.Summary.Cell>
         </Table.Summary.Row>} />}
-      {!ledger && <Typography.Paragraph type="secondary" style={{ marginBlockStart: 12 }}>
-        Pick an account and select the period above.</Typography.Paragraph>}
+      {!ledger && <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
+        Pick an account and select the period above.</p>}
     </Panel>
   </>;
 }

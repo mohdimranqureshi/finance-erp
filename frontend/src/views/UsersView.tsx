@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { App, Button, Space, Tag, Typography } from 'antd';
-import { CheckCircleOutlined, DeleteOutlined, KeyOutlined, PlusOutlined, UserDeleteOutlined } from '@ant-design/icons';
-import { ProForm, ProFormText, ProTable } from '@ant-design/pro-components';
-import type { ProColumns } from '@ant-design/pro-components';
+import { CheckCircle2, KeyRound, Plus, Trash2, UserX } from 'lucide-react';
 import { api } from '../api';
-import { Panel } from '../ui';
+import { Badge, Button, Code, Form, FormItem, Input, Muted, Panel, PasswordInput, Table, useConfirm, useForm } from '../components/ui';
+import type { Column } from '../components/ui';
 import type { Shell } from '../types';
 
 type User = {
@@ -14,11 +12,8 @@ type User = {
 type UserForm = { name?: string; email?: string; password?: string };
 
 export default function UsersView({ shell, currentEmail }: { shell: Shell; currentEmail: string }) {
-  const { modal } = App.useApp();
-  const confirm = (content: string) => new Promise<boolean>(resolve => {
-    modal.confirm({ title: content, onOk: () => resolve(true), onCancel: () => resolve(false) });
-  });
-  const [form] = ProForm.useForm<UserForm>();
+  const confirm = useConfirm();
+  const form = useForm<UserForm>();
   const [users, setUsers] = useState<User[]>([]);
 
   const loadUsers = useCallback(async () => setUsers(await api<User[]>('/api/v1/admin/users')), []);
@@ -62,27 +57,27 @@ export default function UsersView({ shell, currentEmail }: { shell: Shell; curre
     shell.notify(`Deleted ${user.email}. Audit events recorded against that address are retained.`);
   });
 
-  const columns: ProColumns<User>[] = [
+  const columns: Column<User>[] = [
     { title: 'User', dataIndex: 'displayName' },
-    { title: 'Email', key: 'email', render: (_, u) => <Typography.Text code>{u.email}</Typography.Text> },
-    { title: 'Role', key: 'role', render: (_, u) => <Tag>{u.admin ? 'Administrator' : 'User'}</Tag> },
+    { title: 'Email', key: 'email', render: (_, u) => <Code>{u.email}</Code> },
+    { title: 'Role', key: 'role', render: (_, u) => <Badge>{u.admin ? 'Administrator' : 'User'}</Badge> },
     { title: 'Companies', dataIndex: 'companyCount', align: 'right' },
-    { title: 'Two-factor', key: 'mfa', render: (_, u) => <Tag>{u.mfaEnabled ? 'On' : 'Off'}</Tag> },
+    { title: 'Two-factor', key: 'mfa', render: (_, u) => <Badge>{u.mfaEnabled ? 'On' : 'Off'}</Badge> },
     {
       title: 'Status', key: 'status',
-      render: (_, u) => <Tag color={u.active ? 'success' : 'warning'}>{u.active ? 'Active' : 'Deactivated'}</Tag>,
+      render: (_, u) => <Badge color={u.active ? 'success' : 'warning'}>{u.active ? 'Active' : 'Deactivated'}</Badge>,
     },
     {
       title: 'Action', key: 'action',
       render: (_, user) => user.email.toLowerCase() === currentEmail.toLowerCase()
-        ? <Typography.Text type="secondary">This is you</Typography.Text>
-        : <Space wrap>
+        ? <Muted>This is you</Muted>
+        : <div className="flex flex-wrap items-center gap-2">
           {user.active
-            ? <Button size="small" icon={<UserDeleteOutlined />} disabled={shell.busy} onClick={() => setActive(user, false)}>Deactivate</Button>
-            : <Button size="small" icon={<CheckCircleOutlined />} disabled={shell.busy} onClick={() => setActive(user, true)}>Activate</Button>}
-          {user.mfaEnabled && <Button size="small" icon={<KeyOutlined />} disabled={shell.busy} onClick={() => resetMfa(user)}>Reset 2FA</Button>}
-          <Button size="small" danger icon={<DeleteOutlined />} disabled={shell.busy} onClick={() => remove(user)}>Delete</Button>
-        </Space>,
+            ? <Button size="sm" icon={<UserX className="size-4" />} disabled={shell.busy} onClick={() => setActive(user, false)}>Deactivate</Button>
+            : <Button size="sm" icon={<CheckCircle2 className="size-4" />} disabled={shell.busy} onClick={() => setActive(user, true)}>Activate</Button>}
+          {user.mfaEnabled && <Button size="sm" icon={<KeyRound className="size-4" />} disabled={shell.busy} onClick={() => resetMfa(user)}>Reset 2FA</Button>}
+          <Button size="sm" variant="danger" icon={<Trash2 className="size-4" />} disabled={shell.busy} onClick={() => remove(user)}>Delete</Button>
+        </div>,
     },
   ];
 
@@ -90,30 +85,28 @@ export default function UsersView({ shell, currentEmail }: { shell: Shell; curre
     <Panel
       title="Add user"
       description="Only administrators can create accounts. Share the first password through a trusted channel; the account has no company access until you add it to a company team."
-      aside={<Tag>Admin</Tag>}>
-      <ProForm<UserForm>
-        form={form}
-        layout="inline"
-        onFinish={async values => { await createUser(values); }}
-        submitter={{
-          render: () => <Button type="primary" htmlType="submit" icon={<PlusOutlined />} disabled={shell.busy}>
-            {shell.busy ? 'Adding user…' : 'Add user'}
-          </Button>,
-        }}>
-        <ProFormText name="name" label="Display name" fieldProps={{ maxLength: 180 }} rules={[{ required: true }]} />
-        <ProFormText name="email" label="Email" fieldProps={{ maxLength: 254, autoComplete: 'off' }}
-          rules={[{ required: true }, { type: 'email' }]} />
-        <ProFormText.Password name="password" label="Password" fieldProps={{ maxLength: 72, autoComplete: 'new-password' }}
-          rules={[{ required: true }, { min: 12 }]} />
-      </ProForm>
+      aside={<Badge>Admin</Badge>}>
+      <Form form={form} layout="inline" onFinish={values => createUser(values)}>
+        <FormItem name="name" label="Display name" className="w-full sm:w-64" rules={[{ required: true }]}>
+          <Input maxLength={180} />
+        </FormItem>
+        <FormItem name="email" label="Email" className="w-full sm:w-72" rules={[{ required: true }, { type: 'email' }]}>
+          <Input maxLength={254} autoComplete="off" />
+        </FormItem>
+        <FormItem name="password" label="Password" className="w-full sm:w-64" rules={[{ required: true }, { min: 12 }]}>
+          <PasswordInput maxLength={72} autoComplete="new-password" />
+        </FormItem>
+        <Button variant="primary" type="submit" icon={<Plus className="size-4" />} disabled={shell.busy}>
+          {shell.busy ? 'Adding user…' : 'Add user'}
+        </Button>
+      </Form>
     </Panel>
 
     <Panel
       title="Accounts"
       description="Deactivating blocks sign-in but keeps every journal, invoice and approval intact. Deleting is only possible for an account that has never touched the ledger."
-      aside={<Tag>{users.length} accounts</Tag>}>
-      <ProTable<User> rowKey="id" columns={columns} dataSource={users}
-        search={false} options={false} toolBarRender={false} cardProps={false}
+      aside={<Badge>{users.length} accounts</Badge>}>
+      <Table<User> rowKey="id" columns={columns} dataSource={users}
         pagination={{ pageSize: 10, hideOnSinglePage: true }}
         locale={{ emptyText: 'No accounts yet.' }} />
     </Panel>

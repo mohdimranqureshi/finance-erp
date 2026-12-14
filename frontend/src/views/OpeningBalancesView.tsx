@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, DatePicker, Divider, Empty, Flex, Form, Input, InputNumber, Select, Space, Table, Tag, Typography } from 'antd';
-import type { ColumnsType } from 'antd/es/table';
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import dayjs from 'dayjs';
+import type { ReactNode } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
 import { api, money } from '../api';
-import { Panel } from '../ui';
+import { Badge, Button, Code, DateInput, Empty, Form, FormItem, Input, InputNumber, Muted, Panel, Select, Table, useForm } from '../components/ui';
+import type { Column } from '../components/ui';
 import type { Account, Shell } from '../types';
 
 type Party = { id: number; partyType: string; name: string };
@@ -17,12 +16,17 @@ type PartyRow = { partyId: string; documentNumber: string; documentDate: string;
 const emptyParty = (): PartyRow => ({ partyId: '', documentNumber: '', documentDate: '', dueDate: '', amount: '' });
 const num = (s: string) => (s ? Number(s) : 0);
 
+// The kit's number, select and date inputs have no aria-label prop, so name them through an implicit label.
+const Labeled = ({ label, children }: { label: string; children: ReactNode }) =>
+  <label className="block"><span className="sr-only">{label}</span>{children}</label>;
+
 export default function OpeningBalancesView({ companyId, accounts, shell }: { companyId: number | ''; accounts: Account[]; shell: Shell }) {
   const base = `/api/v1/companies/${companyId}`;
+  const form = useForm<{ asOf?: string }>();
+  const asOf = form.values.asOf ?? '';
   const [current, setCurrent] = useState<Current | null>(null);
   const [customers, setCustomers] = useState<Party[]>([]);
   const [vendors, setVendors] = useState<Party[]>([]);
-  const [asOf, setAsOf] = useState('');
   const [gl, setGl] = useState<GlRow[]>([{ accountId: '', debit: '', credit: '' }]);
   const [recv, setRecv] = useState<PartyRow[]>([]);
   const [pay, setPay] = useState<PartyRow[]>([]);
@@ -60,38 +64,38 @@ export default function OpeningBalancesView({ companyId, accounts, shell }: { co
 
   if (companyId === '') return <Empty description="Select or create a company first." />;
 
-  const removeButton = (onClick: () => void) => <Button size="small" aria-label="Remove row" icon={<DeleteOutlined />} onClick={onClick} />;
-  const amountInput = (value: string, onChange: (v: string) => void, min: number, ariaLabel: string) =>
-    <InputNumber aria-label={ariaLabel} style={{ width: '100%' }} min={String(min)} step={0.01} stringMode value={value === '' ? null : value} onChange={v => onChange(v == null ? '' : String(v))} />;
+  const removeButton = (onClick: () => void) => <Button size="sm" aria-label="Remove row" icon={<Trash2 className="size-4" />} onClick={onClick} />;
+  const amountInput = (value: string, onChange: (v: string) => void, min: number, label: string) =>
+    <Labeled label={label}><InputNumber size="sm" className="min-w-32" min={String(min)} step={0.01} stringMode value={value === '' ? null : value} onChange={v => onChange(v == null ? '' : String(v))} /></Labeled>;
 
   const partyTable = (title: string, rows: PartyRow[], set: (r: PartyRow[]) => void, parties: Party[], label: string) => {
-    const columns: ColumnsType<PartyRow> = [
+    const columns: Column<PartyRow>[] = [
       { title: label, dataIndex: 'partyId', width: 220, render: (_, r, i) =>
-        <Select aria-label={label} style={{ width: '100%' }} placeholder="Select" showSearch optionFilterProp="label" value={r.partyId || undefined}
-          options={parties.map(p => ({ value: String(p.id), label: p.name }))} onChange={v => update(rows, set, i, { partyId: v ?? '' })} /> },
+        <Labeled label={label}><Select<string> size="sm" className="min-w-40" placeholder="Select" value={r.partyId || undefined}
+          options={parties.map(p => ({ value: String(p.id), label: p.name }))} onChange={v => update(rows, set, i, { partyId: v ?? '' })} /></Labeled> },
       { title: 'Document no.', dataIndex: 'documentNumber', render: (_, r, i) =>
-        <Input aria-label="Document no." value={r.documentNumber} maxLength={50} onChange={e => update(rows, set, i, { documentNumber: e.target.value })} /> },
+        <Input size="sm" className="min-w-32" aria-label="Document no." value={r.documentNumber} maxLength={50} onChange={v => update(rows, set, i, { documentNumber: v })} /> },
       { title: 'Date', dataIndex: 'documentDate', render: (_, r, i) =>
-        <DatePicker aria-label="Date" value={r.documentDate ? dayjs(r.documentDate) : null} disabledDate={d => !!asOf && d.isAfter(dayjs(asOf), 'day')}
-          onChange={d => update(rows, set, i, { documentDate: d ? d.format('YYYY-MM-DD') : '' })} /> },
+        <Labeled label="Date"><DateInput size="sm" className="min-w-36" value={r.documentDate} max={asOf || undefined}
+          onChange={v => update(rows, set, i, { documentDate: v })} /></Labeled> },
       { title: 'Due', dataIndex: 'dueDate', render: (_, r, i) =>
-        <DatePicker aria-label="Due" value={r.dueDate ? dayjs(r.dueDate) : null} onChange={d => update(rows, set, i, { dueDate: d ? d.format('YYYY-MM-DD') : '' })} /> },
+        <Labeled label="Due"><DateInput size="sm" className="min-w-36" value={r.dueDate} onChange={v => update(rows, set, i, { dueDate: v })} /></Labeled> },
       { title: 'Outstanding', dataIndex: 'amount', align: 'right', render: (_, r, i) =>
         amountInput(r.amount, v => update(rows, set, i, { amount: v }), 0.01, 'Outstanding') },
       { title: '', key: 'remove', width: 56, render: (_, __, i) => removeButton(() => set(rows.filter((_r, k) => k !== i))) },
     ];
-    return <>
-      <Typography.Title level={5} style={{ marginTop: 16 }}>{title}</Typography.Title>
+    return <div className="space-y-2">
+      <h5 className="text-base font-medium text-gray-800 dark:text-white/90">{title}</h5>
       <Table<PartyRow> size="small" rowKey={(_, i) => String(i)} columns={columns} dataSource={rows} pagination={false}
         locale={{ emptyText: `No ${label.toLowerCase()} entered.` }} />
-      <Button style={{ marginTop: 8 }} size="small" icon={<PlusOutlined />} onClick={() => set([...rows, emptyParty()])}>Add {label.toLowerCase()}</Button>
-    </>;
+      <Button size="sm" icon={<Plus className="size-4" />} onClick={() => set([...rows, emptyParty()])}>Add {label.toLowerCase()}</Button>
+    </div>;
   };
 
-  const glColumns: ColumnsType<GlRow> = [
+  const glColumns: Column<GlRow>[] = [
     { title: 'Account', dataIndex: 'accountId', render: (_, r, i) =>
-      <Select aria-label="Account" style={{ width: '100%' }} placeholder="Select" showSearch optionFilterProp="label" value={r.accountId || undefined}
-        options={glAccounts.map(a => ({ value: String(a.id), label: `${a.code} — ${a.name}` }))} onChange={v => update(gl, setGl, i, { accountId: v ?? '' })} /> },
+      <Labeled label="Account"><Select<string> size="sm" className="min-w-56" placeholder="Select" value={r.accountId || undefined}
+        options={glAccounts.map(a => ({ value: String(a.id), label: `${a.code} — ${a.name}` }))} onChange={v => update(gl, setGl, i, { accountId: v ?? '' })} /></Labeled> },
     { title: 'Debit', dataIndex: 'debit', align: 'right', width: 180, render: (_, r, i) =>
       amountInput(r.debit, v => update(gl, setGl, i, { debit: v, credit: '' }), 0, 'Debit') },
     { title: 'Credit', dataIndex: 'credit', align: 'right', width: 180, render: (_, r, i) =>
@@ -99,9 +103,9 @@ export default function OpeningBalancesView({ companyId, accounts, shell }: { co
     { title: '', key: 'remove', width: 56, render: (_, __, i) => removeButton(() => setGl(gl.filter((_r, k) => k !== i))) },
   ];
 
-  const itemColumns: ColumnsType<Item> = [
+  const itemColumns: Column<Item>[] = [
     { title: 'Party', dataIndex: 'party' },
-    { title: 'Document', dataIndex: 'documentNumber', render: v => <Typography.Text code>{v}</Typography.Text> },
+    { title: 'Document', dataIndex: 'documentNumber', render: v => <Code>{v}</Code> },
     { title: 'Date', dataIndex: 'documentDate' },
     { title: 'Amount', dataIndex: 'amount', align: 'right', render: v => money(v) },
     { title: 'Outstanding', dataIndex: 'outstanding', align: 'right', render: v => money(v) },
@@ -109,28 +113,32 @@ export default function OpeningBalancesView({ companyId, accounts, shell }: { co
 
   const batch = current?.batch;
   return <>
-    {batch && <Panel title="Opening balances on record" aside={<Tag color={batch.journalStatus === 'POSTED' ? 'green' : 'orange'}>{batch.journalStatus}</Tag>}
+    {batch && <Panel title="Opening balances on record" aside={<Badge color={batch.journalStatus === 'POSTED' ? 'success' : 'warning'}>{batch.journalStatus}</Badge>}
       description={`As of ${batch.asOfDate}. Receivables ${money(batch.receivableTotal)}, payables ${money(batch.payableTotal)}, balancing to Opening Balance Adjustment ${money(batch.equityAdjustment)}.`}>
-      <Table<Item> size="small" rowKey={(_, i) => String(i)} columns={itemColumns} dataSource={[...current!.receivables, ...current!.payables]}
-        pagination={{ pageSize: 10, hideOnSinglePage: true }} locale={{ emptyText: 'No customer or vendor items.' }} />
-      <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>Receive or pay against these from Overview → Receivables and payables. To replace this batch, post it, reverse it, and post the reversal first.</Typography.Paragraph>
+      <div className="space-y-3">
+        <Table<Item> size="small" rowKey={(_, i) => String(i)} columns={itemColumns} dataSource={[...current!.receivables, ...current!.payables]}
+          pagination={{ pageSize: 10, hideOnSinglePage: true }} locale={{ emptyText: 'No customer or vendor items.' }} />
+        <p><Muted>Receive or pay against these from Overview → Receivables and payables. To replace this batch, post it, reverse it, and post the reversal first.</Muted></p>
+      </div>
     </Panel>}
 
     {!batch && <Panel title="Enter opening balances" description="Start from your trial balance on the day you begin using the app. Enter each ledger balance, and list customer and vendor balances as individual documents so they age and can be settled. Anything left over goes to Opening Balance Adjustment.">
-      <Form layout="vertical" onFinish={() => { void submit(); }} onValuesChange={(v: { asOf?: dayjs.Dayjs | null }) => { if ('asOf' in v) setAsOf(v.asOf ? v.asOf.format('YYYY-MM-DD') : ''); }}>
-        <Form.Item name="asOf" label="Balances as of" rules={[{ required: true, message: 'Choose the date the balances are as of.' }]}>
-          <DatePicker />
-        </Form.Item>
-        <Typography.Title level={5} style={{ marginTop: 16 }}>Ledger balances</Typography.Title>
-        <Table<GlRow> size="small" rowKey={(_, i) => String(i)} columns={glColumns} dataSource={gl} pagination={false} />
-        <Button style={{ marginTop: 8 }} size="small" icon={<PlusOutlined />} onClick={() => setGl([...gl, { accountId: '', debit: '', credit: '' }])}>Add account</Button>
+      <Form form={form} onFinish={() => { void submit(); }}>
+        <FormItem name="asOf" label="Balances as of" className="max-w-xs" rules={[{ required: true, message: 'Choose the date the balances are as of.' }]}>
+          <DateInput />
+        </FormItem>
+        <div className="space-y-2">
+          <h5 className="text-base font-medium text-gray-800 dark:text-white/90">Ledger balances</h5>
+          <Table<GlRow> size="small" rowKey={(_, i) => String(i)} columns={glColumns} dataSource={gl} pagination={false} />
+          <Button size="sm" icon={<Plus className="size-4" />} onClick={() => setGl([...gl, { accountId: '', debit: '', credit: '' }])}>Add account</Button>
+        </div>
         {partyTable('Customer balances (receivables)', recv, setRecv, customers, 'Customer')}
         {partyTable('Vendor balances (payables)', pay, setPay, vendors, 'Vendor')}
-        <Divider />
-        <Flex vertical gap={12} align="flex-start">
-          <Typography.Text type="secondary">Debits {money(glDebit + sum(recv))} · Credits {money(glCredit + sum(pay))} · the difference of {money(Math.abs(difference))} will be posted to Opening Balance Adjustment as a {difference > 0 ? 'credit' : 'debit'}.</Typography.Text>
-          <Space><Button type="primary" htmlType="submit" disabled={shell.busy}>Create draft opening journal</Button></Space>
-        </Flex>
+        <hr className="my-4 border-gray-200 dark:border-gray-800" />
+        <div className="flex flex-col items-start gap-3">
+          <Muted>Debits {money(glDebit + sum(recv))} · Credits {money(glCredit + sum(pay))} · the difference of {money(Math.abs(difference))} will be posted to Opening Balance Adjustment as a {difference > 0 ? 'credit' : 'debit'}.</Muted>
+          <Button variant="primary" type="submit" disabled={shell.busy}>Create draft opening journal</Button>
+        </div>
       </Form>
     </Panel>}
   </>;

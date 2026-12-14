@@ -1,6 +1,6 @@
+import { Plus } from 'lucide-react';
 import { useState } from 'react';
-import { Button, Flex, Input, Select, Space, Typography } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { Button, Input, Select } from './ui';
 import type { Company } from '../types';
 
 export default function CompanyStrip({ companies, companyId, onSelect, onCreate, busy }: {
@@ -8,19 +8,17 @@ export default function CompanyStrip({ companies, companyId, onSelect, onCreate,
   onCreate: (name: string) => Promise<boolean>; busy: boolean;
 }) {
   const [name, setName] = useState('');
-  return <Flex justify="space-between" align="end" gap={16} wrap>
-    <Space direction="vertical" size={4} style={{ minWidth: 280 }}>
-      <Typography.Text type="secondary">Active company</Typography.Text>
-      <Select<number | ''> style={{ width: '100%' }} value={companyId === '' ? undefined : companyId}
-        placeholder="Select company" aria-label="Active company"
+  const create = async () => { if (await onCreate(name)) setName(''); };
+  return <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="w-full min-w-0 sm:w-80">
+      <label htmlFor="active-company" className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">Active company</label>
+      <Select<number> id="active-company" value={companyId === '' ? undefined : companyId} placeholder="Select company"
         onChange={value => onSelect(value ?? '')}
         options={companies.map(c => ({ value: c.id, label: `${c.name} · ${c.baseCurrency}` }))} />
-    </Space>
-    <Space.Compact>
-      <Input value={name} onChange={e => setName(e.target.value)} placeholder="New company name"
-        aria-label="New company name" onPressEnter={async () => { if (await onCreate(name)) setName(''); }} />
-      <Button type="primary" icon={<PlusOutlined />} disabled={busy}
-        onClick={async () => { if (await onCreate(name)) setName(''); }}>Create company</Button>
-    </Space.Compact>
-  </Flex>;
+    </div>
+    <div className="flex w-full gap-2 sm:w-auto">
+      <Input value={name} onChange={setName} placeholder="New company name" aria-label="New company name" onEnter={create} className="sm:w-64" />
+      <Button variant="primary" icon={<Plus className="size-4" />} disabled={busy} onClick={create}>Create company</Button>
+    </div>
+  </div>;
 }

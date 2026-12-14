@@ -1,7 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import 'antd/dist/reset.css';
-import './print.css';
+import './index.css';
 import App from './App';
 import ErrorBoundary from './ErrorBoundary';
 

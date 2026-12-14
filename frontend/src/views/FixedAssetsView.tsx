@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, DatePicker, Empty, Form, Input, InputNumber, Modal, Select, Table, Tag, Typography, Col, Row } from 'antd';
-import type { ColumnsType } from 'antd/es/table';
-import dayjs from 'dayjs';
 import { api, money } from '../api';
-import { Panel } from '../ui';
+import { Badge, Button, Code, DateInput, Empty, Form, FormItem, Input, InputNumber, Modal, Muted, Panel, Select, Table, useForm } from '../components/ui';
+import type { Column } from '../components/ui';
 import type { Account, Shell } from '../types';
 
 type Category = { code: string; name: string; usefulLifeYears?: number | null; basis?: string };
@@ -17,17 +15,23 @@ type Run = { id: number; periodEnd: string; totalAmount: number; assetCount: num
 const today = () => new Date().toISOString().slice(0, 10);
 const monthEnd = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() + 1, 0, 12).toISOString().slice(0, 10); };
 
+type AssetForm = {
+  name: string; code: string; category: string; cost: number | string; puDate: string; life: number | string;
+  method: string; residual: number | string; fromAcc: string;
+};
+type DisposeForm = { date: string; proceeds: number | string; accountId: string };
+
 export default function FixedAssetsView({ companyId, accounts, shell }: { companyId: number | ''; accounts: Account[]; shell: Shell }) {
   const base = `/api/v1/companies/${companyId}/fixed-assets`;
   const [categories, setCategories] = useState<Category[]>([]);
   const [note, setNote] = useState('');
   const [assets, setAssets] = useState<Asset[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
-  const [form] = Form.useForm();
-  const [disposeForm] = Form.useForm();
+  const form = useForm<AssetForm>({ puDate: today(), method: 'SLM' });
+  const disposeForm = useForm<DisposeForm>();
   const [disposing, setDisposing] = useState<Asset | null>(null);
-  const disposalProceeds = Form.useWatch('proceeds', disposeForm);
-  const category: string | undefined = Form.useWatch('category', form);
+  const disposalProceeds = disposeForm.values.proceeds;
+  const category = form.values.category;
   const [periodEnd, setPeriodEnd] = useState(monthEnd());
 
   const load = useCallback(async () => {
@@ -42,6 +46,7 @@ export default function FixedAssetsView({ companyId, accounts, shell }: { compan
 
   const chosen = categories.find(c => c.code === category);
   const expenses = accounts.filter(a => a.accountType === 'EXPENSE');
+  useEffect(() => { form.setFieldValue('life', undefined); }, [category]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const create = () => shell.run(async () => {
     const v = form.getFieldsValue();
@@ -50,7 +55,7 @@ export default function FixedAssetsView({ companyId, accounts, shell }: { compan
     const residual = v.residual == null || v.residual === '' ? '' : String(v.residual);
     const fromAcc = v.fromAcc ? String(v.fromAcc) : '';
     await api(base, { method: 'POST', body: JSON.stringify({
-      name: name.trim(), assetCode: code.trim() || null, category: v.category, cost: Number(v.cost), putToUseDate: (v.puDate as dayjs.Dayjs).format('YYYY-MM-DD'), method: v.method,
+      name: name.trim(), assetCode: code.trim() || null, category: v.category, cost: Number(v.cost), putToUseDate: v.puDate, method: v.method,
       usefulLifeYears: life ? Number(life) : null, residualValue: residual ? Number(residual) : null,
       capitaliseFromAccountId: fromAcc ? Number(fromAcc) : null }) });
     form.resetFields(['name', 'code', 'cost', 'residual', 'fromAcc']);
@@ -64,17 +69,17 @@ export default function FixedAssetsView({ companyId, accounts, shell }: { compan
     shell.notify(`Depreciation of ${money(r.totalAmount)} for ${r.assetCount} assets created as a draft journal for approval.`);
   });
 
-  const dispose = (a: Asset) => { disposeForm.setFieldsValue({ date: dayjs(today()), proceeds: '0', accountId: undefined }); setDisposing(a); };
+  const dispose = (a: Asset) => { disposeForm.setFieldsValue({ date: today(), proceeds: '0', accountId: undefined }); setDisposing(a); };
 
   const confirmDisposal = async () => {
     const a = disposing;
     if (!a) return;
-    let v;
-    try { v = await disposeForm.validateFields(); } catch { return; }
+    if (!disposeForm.validate()) return;
+    const v = disposeForm.getFieldsValue();
     await shell.run(async () => {
       const proceeds = Number(v.proceeds ?? 0);
       await api(`${base}/${a.id}/dispose`, { method: 'POST', body: JSON.stringify({
-        disposalDate: (v.date as dayjs.Dayjs).format('YYYY-MM-DD'), proceeds, proceedsAccountId: proceeds > 0 ? Number(v.accountId) : null }) });
+        disposalDate: v.date, proceeds, proceedsAccountId: proceeds > 0 ? Number(v.accountId) : null }) });
       setDisposing(null);
       await load();
       shell.notify('Disposal recorded as a draft journal with depreciation up to the disposal date and the gain or loss. GST on the sale is not handled here.');
@@ -83,80 +88,86 @@ export default function FixedAssetsView({ companyId, accounts, shell }: { compan
 
   if (companyId === '') return <Empty description="Select or create a company first." />;
 
-  const assetColumns: ColumnsType<Asset> = [
-    { title: 'Asset', key: 'asset', render: (_, a) => <>{a.name}{a.assetCode && <><br /><Typography.Text code type="secondary">{a.assetCode}</Typography.Text></>}</> },
-    { title: 'Category', key: 'category', render: (_, a) => <Typography.Text type="secondary">{a.category} · {a.method} · {a.usefulLifeYears}y</Typography.Text> },
+  const assetColumns: Column<Asset>[] = [
+    { title: 'Asset', key: 'asset', render: (_, a) => <>{a.name}{a.assetCode && <><br /><Code className="text-gray-500 dark:text-gray-400">{a.assetCode}</Code></>}</> },
+    { title: 'Category', key: 'category', render: (_, a) => <Muted>{a.category} · {a.method} · {a.usefulLifeYears}y</Muted> },
     { title: 'In use from', dataIndex: 'putToUseDate' },
     { title: 'Cost', dataIndex: 'cost', align: 'right', render: v => money(v) },
     { title: 'Accumulated', dataIndex: 'accumulatedDepreciation', align: 'right', render: v => money(v) },
     { title: 'Net book value', dataIndex: 'netBookValue', align: 'right', render: v => money(v) },
     { title: 'Status', key: 'status', render: (_, a) => <>
-      <Tag color={a.status === 'DISPOSED' ? 'orange' : 'blue'}>{a.status.replace('_', ' ').toLowerCase()}</Tag>
-      {a.disposalGainLoss != null && <><br /><Typography.Text type="secondary">{Number(a.disposalGainLoss) >= 0 ? 'Gain' : 'Loss'} {money(Math.abs(Number(a.disposalGainLoss)))}</Typography.Text></>}</> },
-    { title: 'Action', key: 'action', render: (_, a) => a.status !== 'DISPOSED' && <Button size="small" disabled={shell.busy} onClick={() => dispose(a)}>Dispose</Button> },
+      <Badge color={a.status === 'DISPOSED' ? 'orange' : 'blue'}>{a.status.replace('_', ' ').toLowerCase()}</Badge>
+      {a.disposalGainLoss != null && <><br /><Muted>{Number(a.disposalGainLoss) >= 0 ? 'Gain' : 'Loss'} {money(Math.abs(Number(a.disposalGainLoss)))}</Muted></>}</> },
+    { title: 'Action', key: 'action', render: (_, a) => a.status !== 'DISPOSED' && <Button size="sm" disabled={shell.busy} onClick={() => dispose(a)}>Dispose</Button> },
   ];
 
-  const runColumns: ColumnsType<Run> = [
+  const runColumns: Column<Run>[] = [
     { title: 'Up to', dataIndex: 'periodEnd' },
     { title: 'Assets', dataIndex: 'assetCount', align: 'right' },
     { title: 'Amount', dataIndex: 'totalAmount', align: 'right', render: v => money(v) },
-    { title: 'Journal', dataIndex: 'journalStatus', render: v => <Tag color={v === 'POSTED' ? 'green' : 'orange'}>{v}</Tag> },
+    { title: 'Journal', dataIndex: 'journalStatus', render: v => <Badge color={v === 'POSTED' ? 'green' : 'orange'}>{v}</Badge> },
   ];
 
-  const col = { xs: 24, md: 12, xl: 8 };
+  const positive = (message: string) => ({ validator: (v: unknown) => Number(v) > 0 ? undefined : message });
+  const nonNegative = (message: string) => ({ validator: (v: unknown) => Number(v) >= 0 ? undefined : message });
+  const asAssets = accounts.filter(x => x.accountType === 'ASSET');
+  const needsAccount = Number(disposalProceeds) > 0;
 
   return <>
     <Panel title="Add a fixed asset" description="Book depreciation follows Companies Act Schedule II style lives. The lives shown are reference data, so confirm them with your CA."
-      aside={<Tag>{assets.length} assets</Tag>}>
-      <Form form={form} layout="vertical" initialValues={{ puDate: dayjs(today()), method: 'SLM' }} onFinish={() => { void create(); }}>
-        <Row gutter={16}>
-          <Col {...col}><Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Enter a name' }, { max: 200 }]}><Input maxLength={200} /></Form.Item></Col>
-          <Col {...col}><Form.Item name="code" label="Asset code (optional)" rules={[{ pattern: /^[A-Za-z0-9/_.\-]*$/, message: 'Use letters, digits and / _ . - only' }]}><Input maxLength={30} /></Form.Item></Col>
-          <Col {...col}><Form.Item name="category" label="Category" rules={[{ required: true, message: 'Select a category' }]}>
-            <Select placeholder="Select" onChange={() => form.setFieldValue('life', undefined)}
-              options={categories.map(c => ({ value: c.code, label: `${c.name}${c.usefulLifeYears ? ` (${c.usefulLifeYears} yrs)` : ''}` }))} /></Form.Item></Col>
-          <Col {...col}><Form.Item name="cost" label="Cost" rules={[{ required: true, message: 'Enter the cost' }]}><InputNumber style={{ width: '100%' }} min={0.01} step={0.01} stringMode /></Form.Item></Col>
-          <Col {...col}><Form.Item name="puDate" label="Put to use on" rules={[{ required: true, message: 'Choose a date' }]}><DatePicker style={{ width: '100%' }} /></Form.Item></Col>
-          <Col {...col}><Form.Item name="life" label={`Useful life (years)${chosen?.usefulLifeYears ? '' : ' *'}`} rules={[{ required: !chosen?.usefulLifeYears, message: 'Enter the useful life' }]}>
-            <InputNumber style={{ width: '100%' }} min={1} max={100} precision={0} placeholder={chosen?.usefulLifeYears ? String(chosen.usefulLifeYears) : ''} /></Form.Item></Col>
-          <Col {...col}><Form.Item name="method" label="Method">
-            <Select options={[{ value: 'SLM', label: 'Straight line' }, { value: 'WDV', label: 'Written down value' }]} /></Form.Item></Col>
-          <Col {...col}><Form.Item name="residual" label="Residual value (default 5%)"><InputNumber style={{ width: '100%' }} min={0} step={0.01} stringMode /></Form.Item></Col>
-          <Col {...col}><Form.Item name="fromAcc" label="Capitalise from expense" tooltip="Pick the expense account the purchase bill used, to move its cost into fixed assets with a draft journal.">
-            <Select placeholder="Already capitalised" allowClear showSearch optionFilterProp="label"
-              options={expenses.map(a => ({ value: String(a.id), label: `${a.code} — ${a.name}` }))} /></Form.Item></Col>
-        </Row>
-        <Button type="primary" htmlType="submit" disabled={shell.busy}>Add asset</Button>
+      aside={<Badge>{assets.length} assets</Badge>}>
+      <Form form={form} layout="vertical" onFinish={() => { void create(); }}>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <FormItem name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Enter a name' }, { max: 200 }]}><Input maxLength={200} /></FormItem>
+          <FormItem name="code" label="Asset code (optional)" rules={[{ pattern: /^[A-Za-z0-9/_.\-]*$/, message: 'Use letters, digits and / _ . - only' }]}><Input maxLength={30} /></FormItem>
+          <FormItem name="category" label="Category" rules={[{ required: true, message: 'Select a category' }]}>
+            <Select placeholder="Select"
+              options={categories.map(c => ({ value: c.code, label: `${c.name}${c.usefulLifeYears ? ` (${c.usefulLifeYears} yrs)` : ''}` }))} /></FormItem>
+          <FormItem name="cost" label="Cost" rules={[{ required: true, message: 'Enter the cost' }, positive('Cost must be greater than zero')]}><InputNumber min={0.01} step={0.01} stringMode /></FormItem>
+          <FormItem name="puDate" label="Put to use on" rules={[{ required: true, message: 'Choose a date' }]}><DateInput /></FormItem>
+          <FormItem name="life" label={`Useful life (years)${chosen?.usefulLifeYears ? '' : ' *'}`}
+            rules={[{ required: !chosen?.usefulLifeYears, message: 'Enter the useful life' }, { validator: v => Number(v) >= 1 && Number(v) <= 100 && Number.isInteger(Number(v)) ? undefined : 'Enter a whole number from 1 to 100' }]}>
+            <InputNumber min={1} max={100} step={1} placeholder={chosen?.usefulLifeYears ? String(chosen.usefulLifeYears) : ''} /></FormItem>
+          <FormItem name="method" label="Method">
+            <Select options={[{ value: 'SLM', label: 'Straight line' }, { value: 'WDV', label: 'Written down value' }]} /></FormItem>
+          <FormItem name="residual" label="Residual value (default 5%)" rules={[nonNegative('Residual value cannot be negative')]}><InputNumber min={0} step={0.01} stringMode /></FormItem>
+          <FormItem name="fromAcc" label="Capitalise from expense" tooltip="Pick the expense account the purchase bill used, to move its cost into fixed assets with a draft journal.">
+            <Select placeholder="Already capitalised" allowClear
+              options={expenses.map(a => ({ value: String(a.id), label: `${a.code} — ${a.name}` }))} /></FormItem>
+        </div>
+        <Button variant="primary" type="submit" disabled={shell.busy}>Add asset</Button>
       </Form>
-      {note && <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>{note}</Typography.Paragraph>}
+      {note && <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">{note}</p>}
     </Panel>
 
-    <Panel title="Fixed asset register" aside={<Tag>{assets.length}</Tag>}>
+    <Panel title="Fixed asset register" aside={<Badge>{assets.length}</Badge>}>
       <Table<Asset> size="small" rowKey="id" columns={assetColumns} dataSource={assets} pagination={{ pageSize: 10, hideOnSinglePage: true }}
-        locale={{ emptyText: 'No fixed assets yet.' }} scroll={{ x: 'max-content' }} />
+        locale={{ emptyText: 'No fixed assets yet.' }} />
     </Panel>
 
     <Panel title="Depreciation" description="One draft journal for all active assets up to the date you choose, pro-rata by days and never below residual value. Runs cannot overlap, so charge it after the period ends."
-      aside={<Tag>{runs.length} runs</Tag>}>
-      <Form layout="inline" onFinish={() => { void runDepreciation(); }} style={{ marginBottom: 16 }}>
-        <Form.Item label="Depreciate up to" required>
-          <DatePicker allowClear={false} value={periodEnd ? dayjs(periodEnd) : null} onChange={d => setPeriodEnd(d ? d.format('YYYY-MM-DD') : '')} />
-        </Form.Item>
-        <Form.Item><Button type="primary" htmlType="submit" disabled={shell.busy || !assets.length || !periodEnd}>Create depreciation journal</Button></Form.Item>
-      </Form>
+      aside={<Badge>{runs.length} runs</Badge>}>
+      <div className="mb-4 flex flex-wrap items-end gap-4">
+        <FormItem label="Depreciate up to" required>
+          <DateInput value={periodEnd} onChange={setPeriodEnd} />
+        </FormItem>
+        <Button variant="primary" disabled={shell.busy || !assets.length || !periodEnd} onClick={() => { void runDepreciation(); }}>Create depreciation journal</Button>
+      </div>
       <Table<Run> size="small" rowKey="id" columns={runColumns} dataSource={runs} pagination={{ pageSize: 10, hideOnSinglePage: true }}
         locale={{ emptyText: 'No depreciation runs yet.' }} />
     </Panel>
 
     <Modal open={!!disposing} title={disposing ? `Dispose of ${disposing.name}` : ''} okText="Record disposal"
-      confirmLoading={shell.busy} onOk={() => { void confirmDisposal(); }} onCancel={() => setDisposing(null)} destroyOnHidden>
+      confirmLoading={shell.busy} onOk={() => { void confirmDisposal(); }} onCancel={() => setDisposing(null)}>
       <Form form={disposeForm} layout="vertical">
-        <Form.Item name="date" label="Disposal date" rules={[{ required: true, message: 'Choose a date' }]}><DatePicker style={{ width: '100%' }} /></Form.Item>
-        <Form.Item name="proceeds" label="Sale proceeds in rupees (0 if scrapped)" rules={[{ required: true, message: 'Enter the proceeds' }]}>
-          <InputNumber style={{ width: '100%' }} min="0" step={0.01} stringMode /></Form.Item>
-        {Number(disposalProceeds) > 0 && <Form.Item name="accountId" label="Account that receives the proceeds (for example your bank account)" rules={[{ required: true, message: 'That is not an asset account.' }]}>
-          <Select placeholder="Select" showSearch optionFilterProp="label"
-            options={accounts.filter(x => x.accountType === 'ASSET').map(x => ({ value: String(x.id), label: `${x.code} — ${x.name}` }))} /></Form.Item>}
+        <FormItem name="date" label="Disposal date" rules={[{ required: true, message: 'Choose a date' }]}><DateInput /></FormItem>
+        <FormItem name="proceeds" label="Sale proceeds in rupees (0 if scrapped)" rules={[{ required: true, message: 'Enter the proceeds' }, nonNegative('Proceeds cannot be negative')]}>
+          <InputNumber min={0} step={0.01} stringMode /></FormItem>
+        <div className={needsAccount ? '' : 'hidden'}>
+          <FormItem name="accountId" label="Account that receives the proceeds (for example your bank account)"
+            rules={needsAccount ? [{ required: true, message: 'That is not an asset account.' }] : []}>
+            <Select placeholder="Select" options={asAssets.map(x => ({ value: String(x.id), label: `${x.code} — ${x.name}` }))} /></FormItem>
+        </div>
       </Form>
     </Modal>
   </>;

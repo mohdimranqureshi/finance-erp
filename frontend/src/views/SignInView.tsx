@@ -1,60 +1,44 @@
 import type { ReactNode } from 'react';
-import { Avatar, Button, Col, Flex, Input, Row, Space, Typography, theme } from 'antd';
-import {
-  AuditOutlined, BankOutlined, LockOutlined, MailOutlined, RobotOutlined, SafetyCertificateOutlined, UserOutlined,
-} from '@ant-design/icons';
-import { LoginForm, ProFormText } from '@ant-design/pro-components';
-import { useToastFeed } from '../toast';
+import { Landmark, Lock, Mail, ShieldCheck, Sparkles, UserRound, FileCheck } from 'lucide-react';
+import { Button, Form, FormItem, Input, OtpInput, PasswordInput, useForm, useToastFeed } from '../components/ui';
 
 const POINTS = [
-  { icon: <SafetyCertificateOutlined />, title: 'Maker-checker approval', text: 'Every journal is reviewed by a second person, with an append-only audit trail.' },
-  { icon: <AuditOutlined />, title: 'India-first compliance', text: 'GST and TDS sub-ledgers, invoices, bills and statutory reports built in.' },
-  { icon: <RobotOutlined />, title: 'AI proposes, people approve', text: 'Nothing reaches the ledger unreviewed.' },
+  { icon: <ShieldCheck className="size-5" />, title: 'Maker-checker approval', text: 'Every journal is reviewed by a second person, with an append-only audit trail.' },
+  { icon: <FileCheck className="size-5" />, title: 'India-first compliance', text: 'GST and TDS sub-ledgers, invoices, bills and statutory reports built in.' },
+  { icon: <Sparkles className="size-5" />, title: 'AI proposes, people approve', text: 'Nothing reaches the ledger unreviewed.' },
 ];
 
 function AuthLayout({ children }: { children: ReactNode }) {
-  const { token } = theme.useToken();
-  return <Row style={{ minHeight: '100vh' }}>
-    <Col xs={0} lg={12}>
-      <Flex vertical justify="space-between" gap={32} style={{
-        height: '100%', padding: 64, color: token.colorTextLightSolid,
-        background: `linear-gradient(135deg, ${token.colorPrimary}, ${token.colorPrimaryActive})`,
-      }}>
-        <Space size={12}>
-          <Avatar size={44} shape="square" icon={<BankOutlined />} style={{ background: 'rgba(255,255,255,0.2)' }} />
-          <Typography.Title level={3} style={{ margin: 0, color: 'inherit' }}>FinoraAI</Typography.Title>
-        </Space>
+  return <div className="grid min-h-screen bg-white dark:bg-gray-900 lg:grid-cols-2">
+    <div className="flex items-center justify-center p-6 sm:p-12">
+      <div className="w-full max-w-md">{children}</div>
+    </div>
+    <div className="relative hidden flex-col justify-center gap-10 overflow-hidden bg-brand-950 p-16 text-white lg:flex">
+      <div aria-hidden className="absolute inset-0 opacity-10 [background-image:linear-gradient(#fff_1px,transparent_1px),linear-gradient(90deg,#fff_1px,transparent_1px)] [background-size:48px_48px]" />
+      <div className="relative flex items-center gap-3 text-2xl font-semibold">
+        <span className="flex size-10 items-center justify-center rounded-lg bg-white text-brand-950"><Landmark className="size-6" /></span>FinoraAI
+      </div>
+      <div className="relative">
+        <h2 className="text-title-sm font-semibold">Accounting you can inspect, verify and trust.</h2>
+        <p className="mt-3 text-white/70">A finance ERP for Indian businesses and the accountants who work for them.</p>
+      </div>
+      <div className="relative space-y-5">
+        {POINTS.map(p => <div key={p.title} className="flex items-start gap-4">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/15">{p.icon}</span>
+          <div><strong className="block">{p.title}</strong><span className="text-white/70">{p.text}</span></div>
+        </div>)}
+      </div>
+      <p className="relative text-theme-sm text-white/60">Use synthetic data until your accounting and security review is complete.</p>
+    </div>
+  </div>;
+}
 
-        <Space direction="vertical" size={40}>
-          <Space direction="vertical" size={12}>
-            <Typography.Title style={{ margin: 0, color: 'inherit' }}>Accounting you can inspect, verify and trust.</Typography.Title>
-            <Typography.Text style={{ color: 'inherit', opacity: 0.85, fontSize: 16 }}>
-              A finance ERP for Indian businesses and the accountants who work for them.
-            </Typography.Text>
-          </Space>
-          <Space direction="vertical" size={24}>
-            {POINTS.map(p => <Flex key={p.title} gap={16} align="flex-start">
-              <Avatar size={40} icon={p.icon} style={{ background: 'rgba(255,255,255,0.2)', flex: 'none' }} />
-              <div>
-                <Typography.Text strong style={{ color: 'inherit', fontSize: 16 }}>{p.title}</Typography.Text>
-                <br />
-                <Typography.Text style={{ color: 'inherit', opacity: 0.85 }}>{p.text}</Typography.Text>
-              </div>
-            </Flex>)}
-          </Space>
-        </Space>
-
-        <Typography.Text style={{ color: 'inherit', opacity: 0.7 }}>
-          Use synthetic data until your accounting and security review is complete.
-        </Typography.Text>
-      </Flex>
-    </Col>
-    <Col xs={24} lg={12}>
-      <Flex vertical justify="center" align="center" style={{ minHeight: '100vh', padding: 24, background: token.colorBgContainer }}>
-        {children}
-      </Flex>
-    </Col>
-  </Row>;
+function Heading({ title, subtitle }: { title: string; subtitle: string }) {
+  return <div className="mb-8">
+    <span className="mb-4 flex size-10 items-center justify-center rounded-lg bg-brand-500 text-white"><Landmark className="size-6" /></span>
+    <h1 className="text-title-sm font-semibold text-gray-800 dark:text-white/90">{title}</h1>
+    <p className="mt-2 text-theme-sm text-gray-500 dark:text-gray-400">{subtitle}</p>
+  </div>;
 }
 
 export default function SignInView({
@@ -71,51 +55,56 @@ export default function SignInView({
   busy: boolean; error: string; message: string; onSubmit: () => Promise<unknown>;
 }) {
   const inviting = Boolean(inviteToken);
+  const form = useForm();
   useToastFeed(error, message);
-  const logo = <BankOutlined style={{ fontSize: 32 }} />;
-  const submit = (text: string) => ({ searchConfig: { submitText: text }, submitButtonProps: { loading: busy, block: true, size: 'large' as const } });
+  const submit = () => { void onSubmit(); };
+  const submitButton = (text: string) => <Button type="submit" variant="primary" block loading={busy}>{text}</Button>;
 
   if (mfaStep && !inviting) return <AuthLayout>
-    <LoginForm logo={logo} title="Two-factor authentication" subTitle="Verify it's you"
-      submitter={submit('Verify and sign in')} onFinish={async () => { await onSubmit(); }}
-      actions={<Space direction="vertical" style={{ width: '100%' }}>
-        <Button block disabled={busy} onClick={() => setUseRecovery(!useRecovery)}>
-          {useRecovery ? 'Use authenticator code instead' : 'Use a recovery code instead'}
-        </Button>
-        <Button block disabled={busy} onClick={onCancelMfa}>Back to sign in</Button>
-        <Typography.Text type="secondary">Lost your device and recovery codes? Ask your administrator to reset two-factor authentication.</Typography.Text>
-      </Space>}>
-      <Typography.Paragraph type="secondary">{useRecovery
-        ? `Enter one of the recovery codes saved for ${email}. Each code works only once.`
-        : `Enter the 6-digit code from the authenticator app linked to ${email}.`}</Typography.Paragraph>
+    <Heading title="Two-factor authentication" subtitle="Verify it's you" />
+    <p className="mb-5 text-theme-sm text-gray-500 dark:text-gray-400">{useRecovery
+      ? `Enter one of the recovery codes saved for ${email}. Each code works only once.`
+      : `Enter the 6-digit code from the authenticator app linked to ${email}.`}</p>
+    <Form form={form} onFinish={submit}>
       {useRecovery
-        ? <ProFormText name="code" label="Recovery code" placeholder="XXXX-XXXX-XXXX-XXXX"
-          fieldProps={{ size: 'large', value: mfaCode, onChange: e => setMfaCode(e.target.value), autoComplete: 'off', maxLength: 32, autoFocus: true }}
-          rules={[{ required: true, message: 'Enter one of your recovery codes.' }]} />
-        : <div style={{ marginBlockEnd: 24 }}>
-          <Typography.Text>Authentication code</Typography.Text>
-          <Input.OTP length={6} size="large" value={mfaCode} onChange={setMfaCode} autoFocus style={{ display: 'flex', marginBlockStart: 8 }} />
-        </div>}
-    </LoginForm>
+        ? <FormItem label="Recovery code" required>
+          <Input value={mfaCode} onChange={setMfaCode} placeholder="XXXX-XXXX-XXXX-XXXX" autoComplete="off" maxLength={32} autoFocus />
+        </FormItem>
+        : <FormItem label="Authentication code"><OtpInput value={mfaCode} onChange={setMfaCode} autoFocus /></FormItem>}
+      {submitButton('Verify and sign in')}
+    </Form>
+    <div className="mt-4 space-y-3">
+      <Button block disabled={busy} onClick={() => setUseRecovery(!useRecovery)}>{useRecovery ? 'Use authenticator code instead' : 'Use a recovery code instead'}</Button>
+      <Button block disabled={busy} onClick={onCancelMfa}>Back to sign in</Button>
+      <p className="text-theme-sm text-gray-500 dark:text-gray-400">Lost your device and recovery codes? Ask your administrator to reset two-factor authentication.</p>
+    </div>
   </AuthLayout>;
 
   return <AuthLayout>
-    <LoginForm logo={logo} title={inviting ? 'Accept invitation' : 'Welcome back'}
-      subTitle={inviting ? 'Create your account to join the company that invited you.' : 'Sign in to your FinoraAI workspace'}
-      submitter={submit(inviting ? 'Accept invitation' : 'Sign in')} onFinish={async () => { await onSubmit(); }}
-      actions={<Typography.Text type="secondary">{inviting
-        ? 'Use at least 12 characters and a unique password.'
-        : 'No account yet? Your administrator creates it and adds you to a company.'}</Typography.Text>}>
+    <Heading title={inviting ? 'Accept invitation' : 'Welcome back'}
+      subtitle={inviting ? 'Create your account to join the company that invited you.' : 'Sign in to your FinoraAI workspace'} />
+    <form noValidate onSubmit={e => { e.preventDefault(); submit(); }} className="space-y-5">
       {inviting
-        ? <ProFormText name="displayName" label="Display name" placeholder="Your full name"
-          fieldProps={{ size: 'large', prefix: <UserOutlined />, value: displayName, onChange: e => setDisplayName(e.target.value) }}
-          rules={[{ required: true, message: 'Enter your name.' }]} />
-        : <ProFormText name="email" label="Email" placeholder="you@company.in"
-          fieldProps={{ size: 'large', prefix: <MailOutlined />, type: 'email', autoComplete: 'username', value: email, onChange: e => setEmail(e.target.value) }}
-          rules={[{ required: true, type: 'email', message: 'Enter a valid email address.' }]} />}
-      <ProFormText.Password name="password" label="Password" placeholder="Enter your password"
-        fieldProps={{ size: 'large', prefix: <LockOutlined />, autoComplete: inviting ? 'new-password' : 'current-password', value: password, onChange: e => setPassword(e.target.value) }}
-        rules={[{ required: true, message: 'Enter your password.' }, ...(inviting ? [{ min: 12, message: 'Use at least 12 characters.' }] : [])]} />
-    </LoginForm>
+        ? <div>
+          <label htmlFor="displayName" className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">Display name<span className="ml-0.5 text-error-500">*</span></label>
+          <Input id="displayName" value={displayName} onChange={setDisplayName} placeholder="Your full name" prefix={<UserRound />} required />
+        </div>
+        : <div>
+          <label htmlFor="email" className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">Email<span className="ml-0.5 text-error-500">*</span></label>
+          <Input id="email" type="email" value={email} onChange={setEmail} placeholder="you@company.in" autoComplete="username" prefix={<Mail />} required />
+        </div>}
+      <div>
+        <label htmlFor="password" className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">Password<span className="ml-0.5 text-error-500">*</span></label>
+        <div className="relative">
+          <span className="pointer-events-none absolute left-0 top-0 z-1 flex h-11 w-11 items-center justify-center text-gray-400"><Lock className="size-4" /></span>
+          <PasswordInput id="password" value={password} onChange={setPassword} placeholder="Enter your password"
+            autoComplete={inviting ? 'new-password' : 'current-password'} className="[&_input]:pl-11" required />
+        </div>
+      </div>
+      {submitButton(inviting ? 'Accept invitation' : 'Sign in')}
+    </form>
+    <p className="mt-5 text-theme-sm text-gray-500 dark:text-gray-400">{inviting
+      ? 'Use at least 12 characters and a unique password.'
+      : 'No account yet? Your administrator creates it and adds you to a company.'}</p>
   </AuthLayout>;
 }
