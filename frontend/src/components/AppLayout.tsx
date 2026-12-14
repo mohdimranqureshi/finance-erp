@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ChevronDown, Landmark, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, RefreshCw, Sun, X } from 'lucide-react';
+import { ChevronDown, LogOut, NotebookText, Menu, Moon, PanelLeftClose, PanelLeftOpen, RefreshCw, Sun, X } from 'lucide-react';
 import { Dropdown, cn } from './ui';
 
 export type Mode = 'light' | 'dark';
@@ -35,7 +35,7 @@ function NavList<T extends string>({ groups, view, collapsed, onNavigate }: {
 
 function Brand({ collapsed }: { collapsed: boolean }) {
   return <div className={cn('flex items-center gap-3', collapsed && 'justify-center')}>
-    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-500 text-white"><Landmark className="size-5" /></span>
+    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-500 text-white"><NotebookText className="size-5" /></span>
     {!collapsed && <span className="text-xl font-semibold text-gray-800 dark:text-white/90">FinoraAI</span>}
   </div>;
 }

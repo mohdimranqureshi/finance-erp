@@ -10,7 +10,7 @@ const POINTS = [
 
 function AuthLayout({ children }: { children: ReactNode }) {
   return <div className="grid min-h-screen bg-white dark:bg-gray-900 lg:grid-cols-2">
-    <div className="flex items-center justify-center p-6 sm:p-12">
+    <div className="flex items-center justify-center p-6 sm:p-12 lg:order-last">
       <div className="w-full max-w-md">{children}</div>
     </div>
     <div className="relative hidden flex-col justify-center gap-10 overflow-hidden bg-brand-950 p-16 text-white lg:flex">
