@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Landmark, Lock, Mail, ShieldCheck, Sparkles, UserRound, FileCheck } from 'lucide-react';
+import { NotebookText, Lock, Mail, ShieldCheck, Sparkles, UserRound, FileCheck } from 'lucide-react';
 import { Button, Form, FormItem, Input, OtpInput, PasswordInput, useForm, useToastFeed } from '../components/ui';
 
 const POINTS = [
@@ -16,7 +16,7 @@ function AuthLayout({ children }: { children: ReactNode }) {
     <div className="relative hidden flex-col justify-center gap-10 overflow-hidden bg-brand-950 p-16 text-white lg:flex">
       <div aria-hidden className="absolute inset-0 opacity-10 [background-image:linear-gradient(#fff_1px,transparent_1px),linear-gradient(90deg,#fff_1px,transparent_1px)] [background-size:48px_48px]" />
       <div className="relative flex items-center gap-3 text-2xl font-semibold">
-        <span className="flex size-10 items-center justify-center rounded-lg bg-white text-brand-950"><Landmark className="size-6" /></span>FinoraAI
+        <span className="flex size-10 items-center justify-center rounded-lg bg-white text-brand-950"><NotebookText className="size-6" /></span>FinoraAI
       </div>
       <div className="relative">
         <h2 className="text-title-sm font-semibold">Accounting you can inspect, verify and trust.</h2>
@@ -28,14 +28,13 @@ function AuthLayout({ children }: { children: ReactNode }) {
           <div><strong className="block">{p.title}</strong><span className="text-white/70">{p.text}</span></div>
         </div>)}
       </div>
-      <p className="relative text-theme-sm text-white/60">Use synthetic data until your accounting and security review is complete.</p>
     </div>
   </div>;
 }
 
 function Heading({ title, subtitle }: { title: string; subtitle: string }) {
   return <div className="mb-8">
-    <span className="mb-4 flex size-10 items-center justify-center rounded-lg bg-brand-500 text-white"><Landmark className="size-6" /></span>
+    <span className="mb-4 flex size-10 items-center justify-center rounded-lg bg-brand-500 text-white"><NotebookText className="size-6" /></span>
     <h1 className="text-title-sm font-semibold text-gray-800 dark:text-white/90">{title}</h1>
     <p className="mt-2 text-theme-sm text-gray-500 dark:text-gray-400">{subtitle}</p>
   </div>;
